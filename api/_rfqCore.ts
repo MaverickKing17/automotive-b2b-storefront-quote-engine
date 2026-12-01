@@ -4,7 +4,7 @@ import {
   sendRfqEmail,
   STOREFRONT_ROUTING_MAP,
   type StorefrontRoutingMeta,
-} from './rfqEmail';
+} from './_rfqEmail.js';
 import {
   computeCanonicalPayloadHash,
   findRfqByIdempotencyKey,
@@ -14,7 +14,7 @@ import {
   withIdempotencyLock,
   type PersistedEmailDeliveryMeta,
   type PersistedRfqEntry,
-} from './rfqStore';
+} from './_rfqStore.js';
 
 export type RfqOutcomeCode =
   | 'RFQ_SUBMITTED'

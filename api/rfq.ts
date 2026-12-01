@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { processRfqSubmission } from '../server/rfqCore';
+import { processRfqSubmission } from './_rfqCore.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
 

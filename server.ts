@@ -3,13 +3,13 @@ import express from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getEmailRoutingConfig } from './server/rfqEmail';
-import { processRfqSubmission } from './server/rfqCore';
+import { getEmailRoutingConfig } from './api/_rfqEmail.js';
+import { processRfqSubmission } from './api/_rfqCore.js';
 import {
   findRfqByQuoteId,
   getStorageBackendInfo,
   readAllRfqEntries,
-} from './server/rfqStore';
+} from './api/_rfqStore.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
