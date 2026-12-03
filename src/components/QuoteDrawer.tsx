@@ -41,14 +41,6 @@ import type {
   VehicleSelection,
 } from '../types/quote';
 
-function generateDraftKey(storefrontId: StorefrontId): string {
-  const rand =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  return `rfq-draft-${storefrontId}-${rand}`;
-}
-
 function getFitmentBadgeStyles(status: FitmentStatus, theme: StorefrontTheme) {
   if (status === 'verified') {
     return {
@@ -246,9 +238,6 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   const [step2Error, setStep2Error] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [draftIdempotencyKey, setDraftIdempotencyKey] = useState<string>(() =>
-    generateDraftKey(storefront.id)
-  );
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
@@ -268,15 +257,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
   useEffect(() => {
     setSubmitError(null);
-    setDraftIdempotencyKey(generateDraftKey(storefront.id));
-  }, [
-    storefront.id,
-    quoteState.lineItems,
-    quoteState.vehicleGroups,
-    quoteState.installationRequested,
-    quoteState.deployment,
-    quoteState.contact,
-  ]);
+  }, [storefront.id, quoteState.idempotencyKey]);
 
   if (!isOpen) return null;
 
@@ -481,6 +462,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     };
 
     const createdAt = new Date().toISOString();
+    const draftIdempotencyKey = quoteState.idempotencyKey;
     const payload = {
       idempotencyKey: draftIdempotencyKey,
       createdAt,
@@ -647,7 +629,6 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
   const handleStartNewQuote = () => {
     setSubmitError(null);
-    setDraftIdempotencyKey(generateDraftKey(storefront.id));
     onResetQuote();
   };
 

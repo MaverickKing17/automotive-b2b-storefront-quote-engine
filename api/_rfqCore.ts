@@ -3,6 +3,9 @@ import {
   getEmailRoutingConfig,
   sendRfqEmail,
   STOREFRONT_ROUTING_MAP,
+  type EmailDeliveryResult,
+  type EmailRoutingConfig,
+  type RfqEmailRecord,
   type StorefrontRoutingMeta,
 } from './_rfqEmail.js';
 import {
@@ -10,6 +13,7 @@ import {
   findRfqByIdempotencyKey,
   generateUniqueQuoteId,
   getStorageBackendInfo,
+  IdempotencyLockTimeoutError,
   saveRfqEntry,
   withIdempotencyLock,
   type PersistedEmailDeliveryMeta,
@@ -21,6 +25,8 @@ export type RfqOutcomeCode =
   | 'DUPLICATE_REPLAY'
   | 'VALIDATION_ERROR'
   | 'IDEMPOTENCY_CONFLICT'
+  | 'IDEMPOTENCY_IN_PROGRESS'
+  | 'STORAGE_ERROR'
   | 'CONFIGURATION_ERROR'
   | 'PROVIDER_ERROR'
   | 'PROVIDER_TIMEOUT';
@@ -28,6 +34,10 @@ export type RfqOutcomeCode =
 export interface RfqProcessResult {
   httpStatus: number;
   body: Record<string, unknown>;
+}
+
+export interface RfqSubmissionDeps {
+  sendEmail?: (record: RfqEmailRecord, config: EmailRoutingConfig) => Promise<EmailDeliveryResult>;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -108,7 +118,10 @@ function resolveStorefrontFromBody(
   return matchedByCode || matchedById || null;
 }
 
-export async function processRfqSubmission(rawBody: unknown): Promise<RfqProcessResult> {
+export async function processRfqSubmission(
+  rawBody: unknown,
+  deps: RfqSubmissionDeps = {}
+): Promise<RfqProcessResult> {
   if (!isPlainObject(rawBody)) {
     return {
       httpStatus: 400,
@@ -475,205 +488,246 @@ export async function processRfqSubmission(rawBody: unknown): Promise<RfqProcess
 
   const payloadHash = computeCanonicalPayloadHash(canonicalPayload);
   const storageInfo = getStorageBackendInfo();
+  const dispatchEmail = deps.sendEmail ?? sendRfqEmail;
 
-  return withIdempotencyLock(idempotencyKey, async () => {
-    const existing = await findRfqByIdempotencyKey(idempotencyKey).catch(() => null);
-
-    if (existing) {
-      if (existing.payloadHash !== payloadHash) {
+  try {
+    return await withIdempotencyLock(idempotencyKey, async () => {
+      let existing: PersistedRfqEntry | null = null;
+      try {
+        existing = await findRfqByIdempotencyKey(idempotencyKey);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Idempotency store read failed.';
         return {
-          httpStatus: 409,
+          httpStatus: 503,
           body: {
             ok: false,
-            code: 'IDEMPOTENCY_CONFLICT' satisfies RfqOutcomeCode,
-            error:
-              'This idempotencyKey was already used for a different RFQ payload. Modify the key or start a new quote.',
+            code: 'STORAGE_ERROR' satisfies RfqOutcomeCode,
+            error: `Durable idempotency lookup failed (${msg}). No email was sent.`,
+            storageBackend: storageInfo.backend,
+            storageDurable: storageInfo.durable,
           },
         };
       }
 
-      if (existing.status === 'delivered' && existing.emailDelivery?.delivered) {
+      if (existing) {
+        if (existing.payloadHash !== payloadHash) {
+          return {
+            httpStatus: 409,
+            body: {
+              ok: false,
+              code: 'IDEMPOTENCY_CONFLICT' satisfies RfqOutcomeCode,
+              error:
+                'This idempotencyKey was already used for a different RFQ payload. Modify the key or start a new quote.',
+            },
+          };
+        }
+
+        if (existing.status === 'delivered' && existing.emailDelivery?.delivered) {
+          const createdTimestamp = existing.createdAt || existing.persistedAt;
+          return {
+            httpStatus: 200,
+            body: {
+              ok: true,
+              code: 'DUPLICATE_REPLAY' satisfies RfqOutcomeCode,
+              deduplicated: true,
+              quoteId: existing.quoteId,
+              createdAt: createdTimestamp,
+              persistedAt: existing.persistedAt,
+              status: existing.status,
+              storageBackend: storageInfo.backend,
+              storageDurable: storageInfo.durable,
+              externalDeliveryConfigured: true,
+              emailDelivery: existing.emailDelivery,
+              record: {
+                ...existing,
+                createdAt: createdTimestamp,
+              },
+            },
+          };
+        }
+      }
+
+      const quoteId = existing?.quoteId || (await generateUniqueQuoteId(storefrontMeta.code));
+      const createdAt = existing?.createdAt || existing?.persistedAt || new Date().toISOString();
+      const persistedAt = existing?.persistedAt || createdAt;
+      const storedPayload: Record<string, unknown> = {
+        ...canonicalPayload,
+        idempotencyKey,
+        quoteId,
+        persistedAt,
+      };
+
+      const emailConfig = getEmailRoutingConfig(storefrontMeta.id);
+      const combinedMissingConfig = [
+        ...emailConfig.missingConfig,
+        ...storageInfo.missingConfig,
+      ];
+
+      if (!emailConfig.configured || !storageInfo.durable) {
+        const reasons: string[] = [];
+        if (!emailConfig.configured) {
+          reasons.push(`Email routing missing: ${emailConfig.missingConfig.join(', ')}`);
+        }
+        if (!storageInfo.durable) {
+          reasons.push(`Durable idempotency storage missing: ${storageInfo.missingConfig.join(', ')}`);
+        }
+        const configErrorMessage = `RFQ configuration incomplete. ${reasons.join('; ')}.`;
+        const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
+          configured: emailConfig.configured,
+          attempted: false,
+          delivered: false,
+          error: configErrorMessage,
+          missingConfig: emailConfig.missingConfig,
+        };
+        const entry: PersistedRfqEntry = {
+          quoteId,
+          idempotencyKey,
+          payloadHash,
+          storefrontId: storefrontMeta.id,
+          storefrontCode: storefrontMeta.code,
+          brand: storefrontMeta.brand,
+          status: 'configuration_error',
+          createdAt,
+          persistedAt,
+          updatedAt: new Date().toISOString(),
+          emailDelivery: emailDeliveryMeta,
+          payload: storedPayload,
+        };
+        const recordPreserved = storageInfo.durable
+          ? await saveRfqEntry(entry).catch(() => false)
+          : false;
+
         return {
-          httpStatus: 200,
+          httpStatus: 503,
+          body: {
+            ok: false,
+            code: 'CONFIGURATION_ERROR' satisfies RfqOutcomeCode,
+            error: configErrorMessage,
+            missingConfig: combinedMissingConfig,
+            missingEmailConfig: emailConfig.missingConfig,
+            missingStorageConfig: storageInfo.missingConfig,
+            quoteId: recordPreserved ? quoteId : undefined,
+            recordPreserved,
+            storageBackend: storageInfo.backend,
+            storageDurable: storageInfo.durable,
+            emailDelivery: emailDeliveryMeta,
+          },
+        };
+      }
+
+      try {
+        const delivery = await dispatchEmail(
+          {
+            quoteId,
+            storefrontId: storefrontMeta.id,
+            brand: storefrontMeta.brand,
+            persistedAt,
+            payload: storedPayload,
+          },
+          emailConfig
+        );
+
+        if (!delivery.delivered) {
+          throw new Error('Email provider did not confirm acceptance.');
+        }
+
+        const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
+          configured: true,
+          attempted: true,
+          delivered: true,
+          provider: delivery.provider,
+          recipientMasked: delivery.recipientMasked,
+          messageId: delivery.messageId,
+          sentAt: delivery.sentAt,
+        };
+
+        const entry: PersistedRfqEntry = {
+          quoteId,
+          idempotencyKey,
+          payloadHash,
+          storefrontId: storefrontMeta.id,
+          storefrontCode: storefrontMeta.code,
+          brand: storefrontMeta.brand,
+          status: 'delivered',
+          createdAt,
+          persistedAt,
+          updatedAt: new Date().toISOString(),
+          emailDelivery: emailDeliveryMeta,
+          payload: storedPayload,
+        };
+
+        const recordPreserved = await saveRfqEntry(entry).catch(() => false);
+
+        return {
+          httpStatus: 201,
           body: {
             ok: true,
-            code: 'DUPLICATE_REPLAY' satisfies RfqOutcomeCode,
-            deduplicated: true,
-            quoteId: existing.quoteId,
-            persistedAt: existing.persistedAt,
-            status: existing.status,
+            code: 'RFQ_SUBMITTED' satisfies RfqOutcomeCode,
+            deduplicated: false,
+            quoteId,
+            createdAt,
+            persistedAt,
+            status: entry.status,
+            recordPreserved,
             storageBackend: storageInfo.backend,
             storageDurable: storageInfo.durable,
             externalDeliveryConfigured: true,
-            emailDelivery: existing.emailDelivery,
-            record: existing,
+            emailDelivery: emailDeliveryMeta,
+            record: entry,
+          },
+        };
+      } catch (err) {
+        const isTimeout = err instanceof EmailDeliveryTimeoutError;
+        const msg = err instanceof Error ? err.message : 'Unknown email provider error.';
+        const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
+          configured: true,
+          attempted: true,
+          delivered: false,
+          error: msg,
+        };
+
+        const entry: PersistedRfqEntry = {
+          quoteId,
+          idempotencyKey,
+          payloadHash,
+          storefrontId: storefrontMeta.id,
+          storefrontCode: storefrontMeta.code,
+          brand: storefrontMeta.brand,
+          status: 'delivery_failed',
+          createdAt,
+          persistedAt,
+          updatedAt: new Date().toISOString(),
+          emailDelivery: emailDeliveryMeta,
+          payload: storedPayload,
+        };
+        const recordPreserved = await saveRfqEntry(entry).catch(() => false);
+
+        return {
+          httpStatus: isTimeout ? 504 : 502,
+          body: {
+            ok: false,
+            code: (isTimeout ? 'PROVIDER_TIMEOUT' : 'PROVIDER_ERROR') satisfies RfqOutcomeCode,
+            error: `RFQ email delivery failed: ${msg}`,
+            quoteId: recordPreserved ? quoteId : undefined,
+            recordPreserved,
+            storageBackend: storageInfo.backend,
+            storageDurable: storageInfo.durable,
+            emailDelivery: emailDeliveryMeta,
           },
         };
       }
-    }
-
-    const quoteId = existing?.quoteId || (await generateUniqueQuoteId(storefrontMeta.code));
-    const persistedAt = existing?.persistedAt || new Date().toISOString();
-    const storedPayload: Record<string, unknown> = {
-      ...canonicalPayload,
-      idempotencyKey,
-      quoteId,
-      persistedAt,
-    };
-
-    const emailConfig = getEmailRoutingConfig(storefrontMeta.id);
-    const combinedMissingConfig = [
-      ...emailConfig.missingConfig,
-      ...storageInfo.missingConfig,
-    ];
-
-    if (!emailConfig.configured || !storageInfo.durable) {
-      const reasons: string[] = [];
-      if (!emailConfig.configured) {
-        reasons.push(`Email routing missing: ${emailConfig.missingConfig.join(', ')}`);
-      }
-      if (!storageInfo.durable) {
-        reasons.push(`Durable idempotency storage missing: ${storageInfo.missingConfig.join(', ')}`);
-      }
-      const configErrorMessage = `RFQ configuration incomplete. ${reasons.join('; ')}.`;
-      const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
-        configured: emailConfig.configured,
-        attempted: false,
-        delivered: false,
-        error: configErrorMessage,
-        missingConfig: emailConfig.missingConfig,
-      };
-      const entry: PersistedRfqEntry = {
-        quoteId,
-        idempotencyKey,
-        payloadHash,
-        storefrontId: storefrontMeta.id,
-        storefrontCode: storefrontMeta.code,
-        brand: storefrontMeta.brand,
-        status: 'configuration_error',
-        persistedAt,
-        updatedAt: new Date().toISOString(),
-        emailDelivery: emailDeliveryMeta,
-        payload: storedPayload,
-      };
-      const recordPreserved = storageInfo.durable
-        ? await saveRfqEntry(entry).catch(() => false)
-        : false;
-
+    });
+  } catch (err) {
+    if (err instanceof IdempotencyLockTimeoutError) {
       return {
-        httpStatus: 503,
+        httpStatus: 409,
         body: {
           ok: false,
-          code: 'CONFIGURATION_ERROR' satisfies RfqOutcomeCode,
-          error: configErrorMessage,
-          missingConfig: combinedMissingConfig,
-          missingEmailConfig: emailConfig.missingConfig,
-          missingStorageConfig: storageInfo.missingConfig,
-          quoteId: recordPreserved ? quoteId : undefined,
-          recordPreserved,
-          storageBackend: storageInfo.backend,
-          storageDurable: storageInfo.durable,
-          emailDelivery: emailDeliveryMeta,
+          code: 'IDEMPOTENCY_IN_PROGRESS' satisfies RfqOutcomeCode,
+          error: err.message,
         },
       };
     }
-
-    try {
-      const delivery = await sendRfqEmail(
-        {
-          quoteId,
-          storefrontId: storefrontMeta.id,
-          brand: storefrontMeta.brand,
-          persistedAt,
-          payload: storedPayload,
-        },
-        emailConfig
-      );
-
-      if (!delivery.delivered) {
-        throw new Error('Email provider did not confirm acceptance.');
-      }
-
-      const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
-        configured: true,
-        attempted: true,
-        delivered: true,
-        provider: delivery.provider,
-        recipientMasked: delivery.recipientMasked,
-        messageId: delivery.messageId,
-        sentAt: delivery.sentAt,
-      };
-
-      const entry: PersistedRfqEntry = {
-        quoteId,
-        idempotencyKey,
-        payloadHash,
-        storefrontId: storefrontMeta.id,
-        storefrontCode: storefrontMeta.code,
-        brand: storefrontMeta.brand,
-        status: 'delivered',
-        persistedAt,
-        updatedAt: new Date().toISOString(),
-        emailDelivery: emailDeliveryMeta,
-        payload: storedPayload,
-      };
-
-      await saveRfqEntry(entry).catch(() => false);
-
-      return {
-        httpStatus: 201,
-        body: {
-          ok: true,
-          code: 'RFQ_SUBMITTED' satisfies RfqOutcomeCode,
-          deduplicated: false,
-          quoteId,
-          persistedAt,
-          status: entry.status,
-          storageBackend: storageInfo.backend,
-          storageDurable: storageInfo.durable,
-          externalDeliveryConfigured: true,
-          emailDelivery: emailDeliveryMeta,
-          record: entry,
-        },
-      };
-    } catch (err) {
-      const isTimeout = err instanceof EmailDeliveryTimeoutError;
-      const msg = err instanceof Error ? err.message : 'Unknown email provider error.';
-      const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
-        configured: true,
-        attempted: true,
-        delivered: false,
-        error: msg,
-      };
-
-      const entry: PersistedRfqEntry = {
-        quoteId,
-        idempotencyKey,
-        payloadHash,
-        storefrontId: storefrontMeta.id,
-        storefrontCode: storefrontMeta.code,
-        brand: storefrontMeta.brand,
-        status: 'delivery_failed',
-        persistedAt,
-        updatedAt: new Date().toISOString(),
-        emailDelivery: emailDeliveryMeta,
-        payload: storedPayload,
-      };
-      const recordPreserved = await saveRfqEntry(entry).catch(() => false);
-
-      return {
-        httpStatus: isTimeout ? 504 : 502,
-        body: {
-          ok: false,
-          code: (isTimeout ? 'PROVIDER_TIMEOUT' : 'PROVIDER_ERROR') satisfies RfqOutcomeCode,
-          error: `RFQ email delivery failed: ${msg}`,
-          quoteId: recordPreserved ? quoteId : undefined,
-          recordPreserved,
-          storageBackend: storageInfo.backend,
-          storageDurable: storageInfo.durable,
-          emailDelivery: emailDeliveryMeta,
-        },
-      };
-    }
-  });
+    throw err;
+  }
 }

@@ -44,9 +44,20 @@ const getStorageKey = (storefrontId: StorefrontId) =>
     ? 'astrateq_fleet_quote_v1'
     : `astrateq_fleet_quote_v1_${storefrontId}`;
 
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+
+function generateDraftIdempotencyKey(storefrontId: StorefrontId): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return `rfq-draft-${storefrontId}-${rand}`;
+}
+
 const createInitialQuoteState = (storefrontId: StorefrontId): PersistedQuoteState => {
   const cfg = STOREFRONTS[storefrontId];
   return {
+    idempotencyKey: generateDraftIdempotencyKey(storefrontId),
     lineItems: [],
     vehicleGroups: [],
     installationRequested: false,
@@ -140,7 +151,12 @@ function loadQuoteState(storefrontId: StorefrontId): PersistedQuoteState {
             g.vehicleCount >= 1
         )
       : defaults.vehicleGroups;
+    const persistedKey =
+      typeof parsed.idempotencyKey === 'string' && IDEMPOTENCY_KEY_RE.test(parsed.idempotencyKey.trim())
+        ? parsed.idempotencyKey.trim()
+        : defaults.idempotencyKey;
     return {
+      idempotencyKey: persistedKey,
       lineItems: filteredLineItems,
       vehicleGroups: filteredVehicleGroups,
       installationRequested: Boolean(parsed.installationRequested),
@@ -251,6 +267,7 @@ export default function App() {
 
       return {
         ...prev,
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
         submittedRecord: null,
         lineItems: [...prev.lineItems, { sku, quantity: 1 }],
       };
@@ -273,6 +290,7 @@ export default function App() {
 
       return {
         ...prev,
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
         submittedRecord: null,
         lineItems: prev.lineItems.map((item) => {
           if (item.sku !== sku) return item;
@@ -291,16 +309,21 @@ export default function App() {
   };
 
   const handleRemoveLineItem = (sku: string) => {
-    setQuoteState((prev) => ({
-      ...prev,
-      submittedRecord: null,
-      lineItems: prev.lineItems.filter((item) => item.sku !== sku),
-    }));
+    setQuoteState((prev) => {
+      if (!prev.lineItems.some((item) => item.sku === sku)) return prev;
+      return {
+        ...prev,
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        submittedRecord: null,
+        lineItems: prev.lineItems.filter((item) => item.sku !== sku),
+      };
+    });
   };
 
   const handleToggleInstallation = () => {
     setQuoteState((prev) => ({
       ...prev,
+      idempotencyKey: generateDraftIdempotencyKey(storefrontId),
       submittedRecord: null,
       installationRequested: !prev.installationRequested,
     }));
@@ -326,6 +349,7 @@ export default function App() {
 
     setQuoteState((prev) => ({
       ...prev,
+      idempotencyKey: generateDraftIdempotencyKey(storefrontId),
       submittedRecord: null,
       vehicleGroups: [...prev.vehicleGroups, newGroup],
     }));
@@ -334,31 +358,54 @@ export default function App() {
   const handleUpdateVehicleGroup = (id: string, patch: Partial<VehicleGroup>) => {
     setQuoteState((prev) => ({
       ...prev,
+      idempotencyKey: generateDraftIdempotencyKey(storefrontId),
       submittedRecord: null,
       vehicleGroups: prev.vehicleGroups.map((g) => (g.id === id ? { ...g, ...patch } : g)),
     }));
   };
 
   const handleRemoveVehicleGroup = (id: string) => {
-    setQuoteState((prev) => ({
-      ...prev,
-      submittedRecord: null,
-      vehicleGroups: prev.vehicleGroups.filter((g) => g.id !== id),
-    }));
+    setQuoteState((prev) => {
+      if (!prev.vehicleGroups.some((g) => g.id === id)) return prev;
+      return {
+        ...prev,
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        submittedRecord: null,
+        vehicleGroups: prev.vehicleGroups.filter((g) => g.id !== id),
+      };
+    });
   };
 
   const handleUpdateDeployment = (patch: Partial<DeploymentAnswers>) => {
-    setQuoteState((prev) => ({
-      ...prev,
-      deployment: { ...prev.deployment, ...patch },
-    }));
+    setQuoteState((prev) => {
+      const nextDeployment = { ...prev.deployment, ...patch };
+      const changed = (Object.keys(patch) as Array<keyof DeploymentAnswers>).some(
+        (k) => prev.deployment[k] !== nextDeployment[k]
+      );
+      if (!changed) return prev;
+      return {
+        ...prev,
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        submittedRecord: null,
+        deployment: nextDeployment,
+      };
+    });
   };
 
   const handleUpdateContact = (patch: Partial<ContactDetails>) => {
-    setQuoteState((prev) => ({
-      ...prev,
-      contact: { ...prev.contact, ...patch },
-    }));
+    setQuoteState((prev) => {
+      const nextContact = { ...prev.contact, ...patch };
+      const changed = (Object.keys(patch) as Array<keyof ContactDetails>).some(
+        (k) => prev.contact[k] !== nextContact[k]
+      );
+      if (!changed) return prev;
+      return {
+        ...prev,
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        submittedRecord: null,
+        contact: nextContact,
+      };
+    });
   };
 
   const handleSetStep = (step: 1 | 2 | 3) => {

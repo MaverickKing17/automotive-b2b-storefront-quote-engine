@@ -89,6 +89,7 @@ export interface SubmittedRfqRecord {
 }
 
 export interface PersistedQuoteState {
+  idempotencyKey: string;
   lineItems: QuoteLineItem[];
   vehicleGroups: VehicleGroup[];
   installationRequested: boolean;

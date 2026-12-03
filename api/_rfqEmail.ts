@@ -40,7 +40,7 @@ export interface EmailRoutingConfig {
   pilotStorefrontId: string;
   recipientEmail: string;
   fromEmail: string;
-  mode: 'smtp' | 'resend' | 'unconfigured';
+  mode: 'smtp' | 'resend' | 'test-capture' | 'unconfigured';
   requireEmailDelivery: boolean;
   timeoutMs: number;
   smtpHost: string;
@@ -55,10 +55,48 @@ export interface EmailRoutingConfig {
 
 export interface EmailDeliveryResult {
   delivered: boolean;
-  provider: 'smtp' | 'resend';
+  provider: 'smtp' | 'resend' | 'test-capture';
   messageId: string;
   recipientMasked: string;
   sentAt: string;
+}
+
+export interface TestCapturedEmailEvent {
+  quoteId: string;
+  storefrontId: string;
+  brand: string;
+  recipientMasked: string;
+  messageId: string;
+  subject: string;
+  sentAt: string;
+}
+
+const testCapturedEmails: TestCapturedEmailEvent[] = [];
+
+export function isRfqTestModeEnabled(): boolean {
+  if (process.env.VERCEL_ENV === 'production') {
+    return false;
+  }
+  return process.env.NODE_ENV === 'test' || process.env.RFQ_TEST_MODE === 'true';
+}
+
+export function getTestCapturedEmails(): TestCapturedEmailEvent[] {
+  return [...testCapturedEmails];
+}
+
+export function clearTestCapturedEmails(): void {
+  testCapturedEmails.length = 0;
+}
+
+export function redactSensitiveValues(input: string, secrets: string[]): string {
+  let out = input;
+  for (const secret of secrets) {
+    const trimmed = secret.trim();
+    if (trimmed.length >= 3) {
+      out = out.split(trimmed).join('[REDACTED]');
+    }
+  }
+  return out.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
 }
 
 export class EmailDeliveryTimeoutError extends Error {
@@ -175,8 +213,13 @@ export function getEmailRoutingConfig(storefrontIdOrCode?: string): EmailRouting
   const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw >= 1000 ? timeoutRaw : 10000;
 
   const explicitMode = process.env.EMAIL_DELIVERY_MODE?.trim().toLowerCase();
-  let mode: 'smtp' | 'resend' | 'unconfigured' = 'unconfigured';
-  if (explicitMode === 'smtp') {
+  const testModeAllowed = isRfqTestModeEnabled();
+  let mode: 'smtp' | 'resend' | 'test-capture' | 'unconfigured' = 'unconfigured';
+  if (explicitMode === 'test-capture') {
+    if (testModeAllowed) {
+      mode = 'test-capture';
+    }
+  } else if (explicitMode === 'smtp') {
     mode = 'smtp';
   } else if (explicitMode === 'resend') {
     mode = 'resend';
@@ -195,8 +238,12 @@ export function getEmailRoutingConfig(storefrontIdOrCode?: string): EmailRouting
   }
 
   if (mode === 'unconfigured') {
-    missingConfig.push('EMAIL_DELIVERY_MODE (resend or smtp)');
-    missingConfig.push('RESEND_API_KEY or SMTP_HOST');
+    if (explicitMode === 'test-capture' && !testModeAllowed) {
+      missingConfig.push('EMAIL_DELIVERY_MODE (test-capture allowed only in non-production test mode)');
+    } else {
+      missingConfig.push('EMAIL_DELIVERY_MODE (resend or smtp)');
+      missingConfig.push('RESEND_API_KEY or SMTP_HOST');
+    }
   } else if (mode === 'smtp') {
     if (!smtpHost) {
       missingConfig.push('SMTP_HOST');
@@ -784,6 +831,35 @@ async function sendViaResend(
   }
 }
 
+async function sendViaTestCapture(
+  record: RfqEmailRecord,
+  config: EmailRoutingConfig,
+  content: { subject: string }
+): Promise<EmailDeliveryResult> {
+  if (!isRfqTestModeEnabled()) {
+    throw new Error('Test email capture transport is disabled outside test mode.');
+  }
+  const sentAt = new Date().toISOString();
+  const messageId = `<test-capture-${crypto.randomUUID()}@rfq-test.local>`;
+  const recipientMasked = maskEmail(config.recipientEmail);
+  testCapturedEmails.push({
+    quoteId: record.quoteId,
+    storefrontId: record.storefrontId,
+    brand: record.brand,
+    recipientMasked,
+    messageId,
+    subject: content.subject,
+    sentAt,
+  });
+  return {
+    delivered: true,
+    provider: 'test-capture',
+    messageId,
+    recipientMasked,
+    sentAt,
+  };
+}
+
 export async function sendRfqEmail(
   record: RfqEmailRecord,
   config: EmailRoutingConfig = getEmailRoutingConfig()
@@ -795,13 +871,32 @@ export async function sendRfqEmail(
   }
 
   const content = buildRfqEmailContent(record, config.supplierBrand);
+  const secrets = [
+    config.recipientEmail,
+    config.fromEmail,
+    config.smtpUser,
+    config.smtpPass,
+    config.resendApiKey,
+  ];
 
-  if (config.mode === 'resend') {
-    return sendViaResend(config, content);
-  }
+  try {
+    if (config.mode === 'test-capture') {
+      return await sendViaTestCapture(record, config, content);
+    }
 
-  if (config.mode === 'smtp') {
-    return sendViaSmtp(config, content);
+    if (config.mode === 'resend') {
+      return await sendViaResend(config, content);
+    }
+
+    if (config.mode === 'smtp') {
+      return await sendViaSmtp(config, content);
+    }
+  } catch (err) {
+    if (err instanceof EmailDeliveryTimeoutError) {
+      throw new EmailDeliveryTimeoutError(redactSensitiveValues(err.message, secrets));
+    }
+    const rawMsg = err instanceof Error ? err.message : 'Email provider error.';
+    throw new Error(redactSensitiveValues(rawMsg, secrets));
   }
 
   throw new Error('No supported email delivery mode is configured.');

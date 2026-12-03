@@ -3,7 +3,12 @@ import express from 'express';
 import crypto from 'crypto';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { getEmailRoutingConfig } from './api/_rfqEmail.js';
+import {
+  clearTestCapturedEmails,
+  getEmailRoutingConfig,
+  getTestCapturedEmails,
+  isRfqTestModeEnabled,
+} from './api/_rfqEmail.js';
 import { processRfqSubmission } from './api/_rfqCore.js';
 import {
   findRfqByQuoteId,
@@ -85,6 +90,65 @@ export function createApiApp() {
       ? entries.filter((e) => e.storefrontId.toLowerCase() === storefrontFilter)
       : entries;
     res.json({ count: filtered.length, submissions: filtered });
+  });
+
+  app.get('/api/rfq/test-evidence', async (req, res) => {
+    if (!isRfqTestModeEnabled()) {
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    const auth = isAuthorizedAdminRequest(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    const idempotencyFilter =
+      typeof req.query.idempotencyKey === 'string' ? req.query.idempotencyKey.trim() : '';
+    const entries = await readAllRfqEntries();
+    const matchingEntries = idempotencyFilter
+      ? entries.filter((e) => e.idempotencyKey === idempotencyFilter)
+      : entries;
+    const captured = getTestCapturedEmails();
+    const matchingQuoteIds = new Set(matchingEntries.map((e) => e.quoteId));
+    const matchingCaptured = idempotencyFilter
+      ? captured.filter((c) => matchingQuoteIds.has(c.quoteId))
+      : captured;
+
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      testMode: true,
+      storage: getStorageBackendInfo(),
+      storedRecordCount: matchingEntries.length,
+      providerSendCount: matchingCaptured.length,
+      records: matchingEntries.map((e) => ({
+        quoteId: e.quoteId,
+        idempotencyKey: e.idempotencyKey,
+        payloadHash: e.payloadHash,
+        storefrontCode: e.storefrontCode,
+        status: e.status,
+        createdAt: e.createdAt || e.persistedAt,
+        provider: e.emailDelivery?.provider,
+        providerMessageId: e.emailDelivery?.messageId,
+        recipientMasked: e.emailDelivery?.recipientMasked,
+        delivered: Boolean(e.emailDelivery?.delivered),
+      })),
+      capturedSends: matchingCaptured,
+    });
+  });
+
+  app.post('/api/rfq/test-evidence/reset', (req, res) => {
+    if (!isRfqTestModeEnabled()) {
+      res.status(404).json({ error: 'Not found.' });
+      return;
+    }
+    const auth = isAuthorizedAdminRequest(req);
+    if (!auth.ok) {
+      res.status(auth.status).json({ error: auth.error });
+      return;
+    }
+    clearTestCapturedEmails();
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ ok: true, clearedTestCaptures: true });
   });
 
   app.get('/api/rfq/:quoteId', async (req, res) => {

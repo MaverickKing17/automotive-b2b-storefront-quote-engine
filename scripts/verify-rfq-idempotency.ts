@@ -1,0 +1,451 @@
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { PassThrough } from 'node:stream';
+
+function createSamplePayload(idempotencyKey: string, quantity = 50, notes = 'Idempotency verification test') {
+  return {
+    idempotencyKey,
+    createdAt: new Date().toISOString(),
+    currency: 'CAD',
+    storefrontId: 'astrateq',
+    storefrontCode: 'AST',
+    brand: 'Astrateq Gadgets',
+    hardwareLines: [
+      {
+        sku: 'AST-208',
+        name: 'Fleet Dual Dashcam Pro',
+        category: 'Dashcams & ADAS',
+        quantity,
+        unitLabel: 'unit',
+        activeTier: '50+ Units',
+        unitPriceCad: null,
+        lineTotalCad: null,
+        pricingNote: 'Subject to formal fleet quote',
+      },
+    ],
+    installationCoordinationRequested: false,
+    vehicleGroups: [
+      {
+        id: 'vg-test-1',
+        year: '2024',
+        make: 'Ford',
+        model: 'Transit',
+        vehicleClass: 'Commercial Van',
+        vehicleCount: 50,
+        powerSource: 'OBD-II',
+        fitmentStatus: 'verified',
+        fitmentLabel: 'Verified Fitment',
+      },
+    ],
+    deployment: {
+      installationPreference: 'Self-Install Fleet Kits',
+      fleetSize: '25-99 Vehicles',
+      rolloutTimeline: '30-60 Days',
+    },
+    contact: {
+      fullName: 'Test Procurement Lead',
+      companyName: 'Verification Fleet Ltd.',
+      workEmail: 'buyer@verification-fleet.invalid',
+      phone: '416-555-0299',
+      provinceOrRegion: 'Ontario',
+      projectNotes: notes,
+    },
+  };
+}
+
+function startMockRedisRestServer() {
+  const kv = new Map<string, string>();
+  const lists = new Map<string, string[]>();
+  const commands: string[][] = [];
+
+  const server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const cmd = JSON.parse(Buffer.concat(chunks).toString('utf8')) as Array<string | number>;
+    const op = String(cmd[0] ?? '').toUpperCase();
+    commands.push(cmd.map(String));
+
+    let result: unknown = null;
+    if (op === 'GET') {
+      const key = String(cmd[1]);
+      result = kv.has(key) ? kv.get(key)! : null;
+    } else if (op === 'SET') {
+      const key = String(cmd[1]);
+      const val = String(cmd[2]);
+      const hasNx = cmd.slice(3).some((x) => String(x).toUpperCase() === 'NX');
+      if (hasNx && kv.has(key)) {
+        result = null;
+      } else {
+        kv.set(key, val);
+        result = 'OK';
+      }
+    } else if (op === 'DEL') {
+      const key = String(cmd[1]);
+      result = kv.delete(key) ? 1 : 0;
+    } else if (op === 'LPUSH') {
+      const key = String(cmd[1]);
+      const val = String(cmd[2]);
+      const arr = lists.get(key) ?? [];
+      arr.unshift(val);
+      lists.set(key, arr);
+      result = arr.length;
+    } else if (op === 'LTRIM') {
+      const key = String(cmd[1]);
+      const start = Number(cmd[2]);
+      const stop = Number(cmd[3]);
+      const arr = lists.get(key) ?? [];
+      lists.set(key, arr.slice(start, stop + 1));
+      result = 'OK';
+    } else if (op === 'LRANGE') {
+      const key = String(cmd[1]);
+      const start = Number(cmd[2]);
+      const stop = Number(cmd[3]);
+      const arr = lists.get(key) ?? [];
+      result = arr.slice(start, stop + 1);
+    }
+
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ result }));
+  });
+
+  return {
+    server,
+    kv,
+    commands,
+    async listen(): Promise<string> {
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('Failed to bind mock Redis server');
+      return `http://127.0.0.1:${addr.port}`;
+    },
+    async close() {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+async function invokeVercelHandler(
+  handler: (req: http.IncomingMessage & { body?: unknown }, res: http.ServerResponse) => Promise<void>,
+  body: unknown
+): Promise<{ status: number; json: Record<string, unknown> }> {
+  const reqStream = new PassThrough() as unknown as http.IncomingMessage & { body?: unknown };
+  reqStream.method = 'POST';
+  reqStream.headers = { 'content-type': 'application/json' };
+  reqStream.body = body;
+
+  let statusCode = 200;
+  const headers: Record<string, string> = {};
+  const chunks: Buffer[] = [];
+
+  const resMock = {
+    get statusCode() {
+      return statusCode;
+    },
+    set statusCode(code: number) {
+      statusCode = code;
+    },
+    setHeader(name: string, value: string) {
+      headers[name.toLowerCase()] = value;
+    },
+    end(chunk?: string | Buffer) {
+      if (chunk) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      }
+    },
+  } as unknown as http.ServerResponse;
+
+  await handler(reqStream, resMock);
+  const text = Buffer.concat(chunks).toString('utf8');
+  return {
+    status: statusCode,
+    json: JSON.parse(text) as Record<string, unknown>,
+  };
+}
+
+async function main() {
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'rfq-idemp-test-'));
+  const tmpStoreFile = path.join(tmpDir, 'rfq-submissions.json');
+  const testRecipient = 'rfq-recipient-secret@internal-test.invalid';
+  const testFrom = 'rfq-sender-secret@internal-test.invalid';
+  const testAdminToken = `test-admin-${crypto.randomUUID()}`;
+  const testRedisToken = `test-redis-${crypto.randomUUID()}`;
+
+  const envSnapshot = { ...process.env };
+  const mockRedis = startMockRedisRestServer();
+  let expressServer: http.Server | null = null;
+
+  try {
+    // Set isolated test environment
+    process.env.NODE_ENV = 'test';
+    process.env.RFQ_TEST_MODE = 'true';
+    process.env.VERCEL = '0';
+    process.env.VERCEL_ENV = 'development';
+    process.env.EMAIL_DELIVERY_MODE = 'test-capture';
+    process.env.RFQ_RECIPIENT_ASTRATEQ = testRecipient;
+    process.env.RFQ_FROM_EMAIL = testFrom;
+    process.env.RFQ_ADMIN_TOKEN = testAdminToken;
+    process.env.RFQ_TEST_LOCAL_STORE_PATH = tmpStoreFile;
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    delete process.env.KV_REST_API_URL;
+    delete process.env.KV_REST_API_TOKEN;
+    delete process.env.RFQ_REQUIRE_DURABLE_STORAGE;
+
+    const { clearTestCapturedEmails, getEmailRoutingConfig, getTestCapturedEmails } = await import(
+      '../api/_rfqEmail.js'
+    );
+    const { createApiApp } = await import('../server.js');
+    const vercelHandlerModule = await import('../api/rfq.js');
+    const vercelHandler = vercelHandlerModule.default;
+
+    clearTestCapturedEmails();
+
+    // 1. Production guard verification
+    process.env.VERCEL_ENV = 'production';
+    const prodGuardCfg = getEmailRoutingConfig('astrateq');
+    assert.equal(prodGuardCfg.configured, false, 'test-capture must be rejected in production');
+    assert.equal(prodGuardCfg.mode, 'unconfigured');
+    process.env.VERCEL_ENV = 'development';
+
+    // 2. Express POST /api/rfq + atomic local-json durable store verification
+    const app = createApiApp();
+    expressServer = app.listen(0, '127.0.0.1');
+    await new Promise<void>((resolve) => expressServer!.once('listening', resolve));
+    const addr = expressServer.address();
+    if (!addr || typeof addr === 'string') throw new Error('Failed to bind Express test server');
+    const baseUrl = `http://127.0.0.1:${addr.port}`;
+
+    const keyA = `rfq-draft-astrateq-${crypto.randomUUID()}`;
+    const payloadA1 = createSamplePayload(keyA, 50, 'Initial test submission');
+    const payloadA2 = { ...payloadA1, createdAt: new Date(Date.now() + 5000).toISOString() };
+    const payloadConflict = createSamplePayload(keyA, 51, 'Modified quantity with reused key');
+
+    // 2a. Initial submission
+    const res1 = await fetch(`${baseUrl}/api/rfq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadA1),
+    });
+    const body1 = (await res1.json()) as Record<string, unknown>;
+    assert.equal(res1.status, 201);
+    assert.equal(body1.ok, true);
+    assert.equal(body1.code, 'RFQ_SUBMITTED');
+    assert.equal(body1.deduplicated, false);
+    assert.match(String(body1.quoteId), /^RFQ-AST-\d{6}$/);
+    assert.ok(typeof body1.createdAt === 'string' && body1.createdAt.length > 0);
+    const delivery1 = body1.emailDelivery as Record<string, unknown>;
+    assert.equal(delivery1.provider, 'test-capture');
+    assert.equal(delivery1.delivered, true);
+    assert.ok(typeof delivery1.messageId === 'string' && delivery1.messageId.length > 0);
+
+    // 2b. Exact duplicate replay (same key + semantic payload, different client timestamp)
+    const res2 = await fetch(`${baseUrl}/api/rfq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadA2),
+    });
+    const body2 = (await res2.json()) as Record<string, unknown>;
+    assert.equal(res2.status, 200);
+    assert.equal(body2.ok, true);
+    assert.equal(body2.code, 'DUPLICATE_REPLAY');
+    assert.equal(body2.deduplicated, true);
+    assert.equal(body2.quoteId, body1.quoteId);
+    assert.equal(body2.createdAt, body1.createdAt);
+    const delivery2 = body2.emailDelivery as Record<string, unknown>;
+    assert.equal(delivery2.messageId, delivery1.messageId);
+
+    // 2c. Conflict check (same key, changed quantity 50 -> 51)
+    const resConflict = await fetch(`${baseUrl}/api/rfq`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payloadConflict),
+    });
+    const bodyConflict = (await resConflict.json()) as Record<string, unknown>;
+    assert.equal(resConflict.status, 409);
+    assert.equal(bodyConflict.ok, false);
+    assert.equal(bodyConflict.code, 'IDEMPOTENCY_CONFLICT');
+
+    // 2d. Inspect test-evidence endpoint
+    const evidenceRes = await fetch(
+      `${baseUrl}/api/rfq/test-evidence?idempotencyKey=${encodeURIComponent(keyA)}`,
+      { headers: { Authorization: `Bearer ${testAdminToken}` } }
+    );
+    assert.equal(evidenceRes.status, 200);
+    const evidenceJson = (await evidenceRes.json()) as {
+      storedRecordCount: number;
+      providerSendCount: number;
+      records: Array<Record<string, unknown>>;
+      storage: { backend: string; durable: boolean };
+    };
+    assert.equal(evidenceJson.storedRecordCount, 1);
+    assert.equal(evidenceJson.providerSendCount, 1);
+    assert.equal(evidenceJson.records[0].quoteId, body1.quoteId);
+    assert.equal(evidenceJson.records[0].providerMessageId, delivery1.messageId);
+
+    // 2e. Concurrent double-POST race for a fresh key
+    const keyRace = `rfq-draft-astrateq-${crypto.randomUUID()}`;
+    const racePayload = createSamplePayload(keyRace, 25, 'Concurrent race test');
+    const [raceA, raceB] = await Promise.all([
+      fetch(`${baseUrl}/api/rfq`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(racePayload),
+      }),
+      fetch(`${baseUrl}/api/rfq`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(racePayload),
+      }),
+    ]);
+    const raceBodyA = (await raceA.json()) as Record<string, unknown>;
+    const raceBodyB = (await raceB.json()) as Record<string, unknown>;
+    const raceStatuses = [raceA.status, raceB.status].sort();
+    assert.deepEqual(raceStatuses, [200, 201]);
+    assert.equal(raceBodyA.quoteId, raceBodyB.quoteId);
+
+    const raceEvidenceRes = await fetch(
+      `${baseUrl}/api/rfq/test-evidence?idempotencyKey=${encodeURIComponent(keyRace)}`,
+      { headers: { Authorization: `Bearer ${testAdminToken}` } }
+    );
+    const raceEvidence = (await raceEvidenceRes.json()) as {
+      storedRecordCount: number;
+      providerSendCount: number;
+    };
+    assert.equal(raceEvidence.storedRecordCount, 1);
+    assert.equal(raceEvidence.providerSendCount, 1);
+
+    // 2f. Verify test-evidence endpoint returns 404 when test mode is turned off
+    process.env.RFQ_TEST_MODE = 'false';
+    process.env.NODE_ENV = 'production';
+    const disabledEvidenceRes = await fetch(`${baseUrl}/api/rfq/test-evidence`, {
+      headers: { Authorization: `Bearer ${testAdminToken}` },
+    });
+    assert.equal(disabledEvidenceRes.status, 404);
+    process.env.NODE_ENV = 'test';
+    process.env.RFQ_TEST_MODE = 'true';
+
+    // 3. Vercel handler + Upstash Redis REST durable storage & distributed lock verification
+    clearTestCapturedEmails();
+    const redisUrl = await mockRedis.listen();
+    process.env.VERCEL = '1';
+    process.env.VERCEL_ENV = 'preview';
+    process.env.RFQ_REQUIRE_DURABLE_STORAGE = 'true';
+    process.env.UPSTASH_REDIS_REST_URL = redisUrl;
+    process.env.UPSTASH_REDIS_REST_TOKEN = testRedisToken;
+
+    const redisKey = `rfq-draft-astrateq-${crypto.randomUUID()}`;
+    const redisPayload = createSamplePayload(redisKey, 40, 'Redis durable lock & replay check');
+    const [vRes1, vRes2] = await Promise.all([
+      invokeVercelHandler(vercelHandler, redisPayload),
+      invokeVercelHandler(vercelHandler, { ...redisPayload, createdAt: new Date(Date.now() + 2000).toISOString() }),
+    ]);
+    const vStatuses = [vRes1.status, vRes2.status].sort();
+    assert.deepEqual(vStatuses, [200, 201]);
+    assert.equal(vRes1.json.quoteId, vRes2.json.quoteId);
+    assert.equal(vRes1.json.storageBackend, 'upstash-redis');
+    assert.equal(vRes1.json.storageDurable, true);
+
+    const vReplay = await invokeVercelHandler(vercelHandler, redisPayload);
+    assert.equal(vReplay.status, 200);
+    assert.equal(vReplay.json.code, 'DUPLICATE_REPLAY');
+    assert.equal(vReplay.json.quoteId, vRes1.json.quoteId);
+
+    const vConflict = await invokeVercelHandler(
+      vercelHandler,
+      createSamplePayload(redisKey, 41, 'Conflicting payload over Redis')
+    );
+    assert.equal(vConflict.status, 409);
+    assert.equal(vConflict.json.code, 'IDEMPOTENCY_CONFLICT');
+    assert.equal(getTestCapturedEmails().length, 1, 'Expected exactly 1 captured email for Redis key');
+
+    const idempKeysInRedis = Array.from(mockRedis.kv.keys()).filter((k) => k.startsWith('rfq:idemp:'));
+    assert.equal(idempKeysInRedis.length, 1);
+
+    // 4. Secret redaction verification across all responses and persisted store
+    const localJsonRaw = await fs.readFile(tmpStoreFile, 'utf8');
+    const allSerialized = JSON.stringify({
+      body1,
+      body2,
+      bodyConflict,
+      evidenceJson,
+      raceBodyA,
+      raceBodyB,
+      vRes1,
+      vRes2,
+      vReplay,
+      vConflict,
+      localJsonRaw,
+      redisDump: Array.from(mockRedis.kv.entries()),
+    });
+    for (const secret of [testRecipient, testFrom, testAdminToken, testRedisToken]) {
+      assert.equal(
+        allSerialized.includes(secret),
+        false,
+        `Secret leaked into serialized output/storage`
+      );
+    }
+
+    console.log(
+      JSON.stringify(
+        {
+          ok: true,
+          productionGuardVerified: true,
+          expressLocalJson: {
+            storageBackend: evidenceJson.storage.backend,
+            initialStatus: res1.status,
+            initialCode: body1.code,
+            replayStatus: res2.status,
+            replayCode: body2.code,
+            sameQuoteId: body1.quoteId === body2.quoteId,
+            sameMessageId: delivery1.messageId === delivery2.messageId,
+            conflictStatus: resConflict.status,
+            conflictCode: bodyConflict.code,
+            storedRecordCount: evidenceJson.storedRecordCount,
+            providerSendCount: evidenceJson.providerSendCount,
+            concurrentRaceStatuses: raceStatuses,
+            concurrentRaceStoredRecords: raceEvidence.storedRecordCount,
+            concurrentRaceProviderSends: raceEvidence.providerSendCount,
+          },
+          vercelUpstashRedis: {
+            storageBackend: vRes1.json.storageBackend,
+            concurrentStatuses: vStatuses,
+            replayStatus: vReplay.status,
+            replayCode: vReplay.json.code,
+            conflictStatus: vConflict.status,
+            conflictCode: vConflict.json.code,
+            redisIdempKeyCount: idempKeysInRedis.length,
+            providerSendCount: getTestCapturedEmails().length,
+            recipientMasked: (vRes1.json.emailDelivery as Record<string, unknown>).recipientMasked,
+          },
+          secretsRedacted: true,
+        },
+        null,
+        2
+      )
+    );
+  } finally {
+    if (expressServer) {
+      await new Promise<void>((resolve) => expressServer!.close(() => resolve()));
+    }
+    await mockRedis.close().catch(() => undefined);
+    await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+    for (const key of Object.keys(process.env)) {
+      if (!(key in envSnapshot)) {
+        delete process.env[key];
+      }
+    }
+    Object.assign(process.env, envSnapshot);
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

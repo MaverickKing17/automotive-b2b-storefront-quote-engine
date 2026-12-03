@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 export type RfqRecordStatus = 'delivered' | 'delivery_failed' | 'configuration_error';
@@ -8,7 +9,7 @@ export interface PersistedEmailDeliveryMeta {
   configured: boolean;
   attempted: boolean;
   delivered: boolean;
-  provider?: 'smtp' | 'resend';
+  provider?: 'smtp' | 'resend' | 'test-capture';
   recipientMasked?: string;
   messageId?: string;
   sentAt?: string;
@@ -24,6 +25,7 @@ export interface PersistedRfqEntry {
   storefrontCode: string;
   brand: string;
   status: RfqRecordStatus;
+  createdAt: string;
   persistedAt: string;
   updatedAt: string;
   emailDelivery: PersistedEmailDeliveryMeta;
@@ -37,10 +39,24 @@ export interface StorageBackendInfo {
   missingConfig: string[];
 }
 
+export class IdempotencyLockTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'IdempotencyLockTimeoutError';
+  }
+}
+
 const DEFAULT_TTL_SECONDS = 60 * 60 * 24 * 90; // 90 days
 const LOCK_TTL_SECONDS = 20;
+const LOCK_WAIT_TIMEOUT_MS = 5000;
 
 const memoryLocks = new Map<string, Promise<void>>();
+let localFileWriteChain: Promise<void> = Promise.resolve();
+
+function isTestModeActive(): boolean {
+  if (process.env.VERCEL_ENV === 'production') return false;
+  return process.env.NODE_ENV === 'test' || process.env.RFQ_TEST_MODE === 'true';
+}
 
 function getRedisRestConfig(): {
   url: string;
@@ -105,7 +121,18 @@ export function getStorageBackendInfo(): StorageBackendInfo {
 }
 
 function getLocalStorePath(): string {
-  return path.resolve(process.cwd(), 'data', 'rfq-submissions.json');
+  const defaultPath = path.resolve(process.cwd(), 'data', 'rfq-submissions.json');
+  const testOverride = process.env.RFQ_TEST_LOCAL_STORE_PATH?.trim();
+  if (testOverride && isTestModeActive()) {
+    const resolved = path.resolve(testOverride);
+    const allowedDataDir = path.resolve(process.cwd(), 'data') + path.sep;
+    const allowedTmpDir = path.resolve(os.tmpdir()) + path.sep;
+    if (resolved.startsWith(allowedDataDir) || resolved.startsWith(allowedTmpDir)) {
+      return resolved;
+    }
+    throw new Error('RFQ_TEST_LOCAL_STORE_PATH must be inside data/ or os.tmpdir().');
+  }
+  return defaultPath;
 }
 
 function stableStringify(value: unknown): string {
@@ -159,15 +186,26 @@ async function readLocalEntries(): Promise<PersistedRfqEntry[]> {
     const raw = await fs.readFile(filePath, 'utf-8');
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? (parsed as PersistedRfqEntry[]) : [];
-  } catch {
-    return [];
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    if (code === 'ENOENT') {
+      return [];
+    }
+    throw err;
   }
 }
 
-async function writeLocalEntries(entries: PersistedRfqEntry[]): Promise<void> {
+async function writeLocalEntriesAtomic(entries: PersistedRfqEntry[]): Promise<void> {
   const filePath = getLocalStorePath();
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  await fs.writeFile(filePath, JSON.stringify(entries, null, 2), 'utf-8');
+  const dir = path.dirname(filePath);
+  await fs.mkdir(dir, { recursive: true });
+  const tmpPath = path.join(dir, `.${path.basename(filePath)}.${crypto.randomUUID()}.tmp`);
+  await fs.writeFile(tmpPath, JSON.stringify(entries, null, 2), 'utf-8');
+  await fs.rename(tmpPath, filePath);
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 export async function withIdempotencyLock<T>(
@@ -185,24 +223,40 @@ export async function withIdempotencyLock<T>(
 
   const redis = getRedisRestConfig();
   const lockKey = `rfq:lock:${digest}`;
+  const lockOwnerToken = crypto.randomUUID();
   let acquiredRedisLock = false;
 
   try {
     if (redis) {
-      const lockRes = await execRedisCommand<string | null>([
-        'SET',
-        lockKey,
-        '1',
-        'NX',
-        'EX',
-        LOCK_TTL_SECONDS,
-      ]);
-      acquiredRedisLock = lockRes === 'OK';
+      const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS;
+      while (Date.now() <= deadline) {
+        const lockRes = await execRedisCommand<string | null>([
+          'SET',
+          lockKey,
+          lockOwnerToken,
+          'NX',
+          'EX',
+          LOCK_TTL_SECONDS,
+        ]);
+        if (lockRes === 'OK') {
+          acquiredRedisLock = true;
+          break;
+        }
+        await sleepMs(100 + crypto.randomInt(0, 120));
+      }
+      if (!acquiredRedisLock) {
+        throw new IdempotencyLockTimeoutError(
+          'An identical RFQ submission is already in progress. Please retry in a moment.'
+        );
+      }
     }
     return await fn();
   } finally {
     if (redis && acquiredRedisLock) {
-      await execRedisCommand(['DEL', lockKey]).catch(() => undefined);
+      const currentOwner = await execRedisCommand<string | null>(['GET', lockKey]).catch(() => null);
+      if (currentOwner === lockOwnerToken) {
+        await execRedisCommand(['DEL', lockKey]).catch(() => undefined);
+      }
     }
     releaseMemory();
     if (memoryLocks.get(digest) === current) {
@@ -261,7 +315,7 @@ export async function generateUniqueQuoteId(storefrontCode: string): Promise<str
   const usedIds = new Set<string>();
 
   if (info.backend === 'local-json') {
-    const existing = await readLocalEntries();
+    const existing = await readLocalEntries().catch(() => []);
     for (const item of existing) {
       usedIds.add(item.quoteId);
     }
@@ -313,14 +367,18 @@ export async function saveRfqEntry(entry: PersistedRfqEntry): Promise<boolean> {
     return true;
   }
 
-  const entries = await readLocalEntries();
-  const idx = entries.findIndex((e) => e.idempotencyKey === entry.idempotencyKey);
-  if (idx >= 0) {
-    entries[idx] = entry;
-  } else {
-    entries.unshift(entry);
-  }
-  await writeLocalEntries(entries);
+  const op = localFileWriteChain.then(async () => {
+    const entries = await readLocalEntries();
+    const idx = entries.findIndex((e) => e.idempotencyKey === entry.idempotencyKey);
+    if (idx >= 0) {
+      entries[idx] = entry;
+    } else {
+      entries.unshift(entry);
+    }
+    await writeLocalEntriesAtomic(entries);
+  });
+  localFileWriteChain = op.catch(() => undefined);
+  await op;
   return true;
 }
 
