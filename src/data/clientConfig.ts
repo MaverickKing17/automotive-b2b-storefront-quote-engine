@@ -540,19 +540,19 @@ export const clientConfig = {
       step: '01',
       title: 'Verify the platform',
       description:
-        'Check vehicle year, make, model, and class against published fitment profiles. Any unlisted or unverified combination is flagged for a human engineering check before hardware ships.',
+        'Check vehicle year, make, model, and class against sample fitment profiles. Any unlisted or unverified combination is flagged for supplier confirmation before a formal quote is issued.',
     },
     {
       step: '02',
       title: 'Specify the hardware',
       description:
-        'Select dashcams, telematics gateways, ADAS radar retrofits, depot charger controllers, or wiring bundles with transparent CAD pricing tiers across 1–9, 10–49, and 50+ formal fleet quotes.',
+        'Select dashcams, telematics gateways, ADAS radar retrofits, depot charger controllers, or wiring harnesses using sample demonstration CAD pricing tiers (1–9, 10–49, and 50+ formal fleet quote). Final pricing, availability, and compatibility require supplier confirmation.',
     },
     {
       step: '03',
       title: 'Plan the rollout',
       description:
-        'Attach every vehicle group with vehicle counts, power source, installation preference, and rollout timeline so our fleet engineering team can issue an accurate formal quote.',
+        'Attach every vehicle group with vehicle counts, power source, installation preference, and rollout timeline so the supplier can review the request and issue a formal quote.',
     },
   ],
   policies: [
