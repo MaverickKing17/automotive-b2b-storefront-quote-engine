@@ -466,7 +466,9 @@ export default function App() {
 
         <CategoryShowcase
           storefront={activeStorefront}
+          selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
+          onClearSearch={() => setSearchQuery('')}
         />
 
         <HardwareCatalog

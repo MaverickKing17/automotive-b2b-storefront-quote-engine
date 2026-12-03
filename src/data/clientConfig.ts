@@ -91,33 +91,27 @@ export const clientConfig = {
   categoryShowcase: [
     {
       category: 'Video Telematics',
-      title: 'Dashcams & Video Telematics',
-      subtitle: 'Dual-lens AI dashcams & cabin sensors',
+      title: 'Video Telematics',
+      subtitle: 'Dashcams & cabin driver-fatigue sensors',
       imageUrl: '/src/assets/images/cat_video_telematics_1795290659913.jpg',
     },
     {
       category: 'Fleet ELD & GPS',
-      title: 'Vehicle Diagnostics',
+      title: 'Fleet ELD & GPS',
       subtitle: 'J1939 & OBD-II diagnostic gateways',
       imageUrl: '/src/assets/images/cat_fleet_eld_gps_1795290659703.jpg',
     },
     {
+      category: 'ADAS Retrofits',
+      title: 'ADAS Retrofits',
+      subtitle: 'Blind-spot radar kits & AST-640 harnesses',
+      imageUrl: '/src/assets/images/prod_ast316_radar_1795290659543.jpg',
+    },
+    {
       category: 'EV Power & Diagnostics',
-      title: 'EV Solutions',
+      title: 'EV Power & Diagnostics',
       subtitle: 'Depot OCPP 1.6 charger controllers',
       imageUrl: '/src/assets/images/cat_ev_power_1795290659544.jpg',
-    },
-    {
-      category: 'ADAS Retrofits',
-      title: 'Fleet Management',
-      subtitle: 'Blind-spot radar & chassis retrofits',
-      imageUrl: '/src/assets/images/cat_adas_retrofits_1795290660333.jpg',
-    },
-    {
-      category: 'ADAS Retrofits',
-      title: 'Accessories',
-      subtitle: 'Sealed wiring harnesses & mounting kits',
-      imageUrl: '/src/assets/images/cat_accessories_twilight_1795291942843.jpg',
     },
   ] satisfies CategoryShowcaseItem[],
   theme: {
