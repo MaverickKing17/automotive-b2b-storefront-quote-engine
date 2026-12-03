@@ -254,7 +254,7 @@ export const Header: React.FC<HeaderProps> = ({
                   setMobileMenuOpen(false);
                 }}
                 style={{ color: theme.textPrimary }}
-                className="text-xs font-medium py-1.5"
+                className="text-xs font-medium py-2"
               >
                 {link.label}
               </a>

@@ -84,7 +84,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
             >
               Helps you review available {storefront.brandName} product specifications, CAD tier
               tables, and sample deployment details. Responses are grounded strictly in published
-              demonstration catalogue records and direct unverified items to supplier confirmation.
+              demonstration catalogue records and route unverified items for supplier confirmation.
             </p>
 
             <div className="mt-6">
@@ -126,7 +126,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
                 backgroundColor: theme.bgElevated,
                 borderColor: theme.border,
               }}
-              className="flex items-center justify-between border-b px-5 py-3"
+              className="flex flex-wrap items-center justify-between gap-2 border-b px-4 sm:px-5 py-3"
             >
               <span
                 style={{ color: infoColor }}
@@ -136,7 +136,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
                 <span>Spec Assist · {storefront.brandTitleMain} Catalog Lookup</span>
               </span>
               <span style={{ color: theme.textMuted }} className="text-[11px] font-mono-tech">
-                Catalogue Grounded · Cited SKUs
+                Spec Assist is a catalogue lookup, not a live AI backend.
               </span>
             </div>
 
@@ -145,15 +145,18 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
               role="log"
               aria-live="polite"
               aria-label="Spec Assist responses"
-              className="p-5 space-y-5 max-h-[380px] overflow-y-auto"
+              className="p-4 sm:p-5 space-y-5 max-h-[460px] overflow-y-auto"
             >
               {history.map((item) => (
                 <div
                   key={item.id}
                   style={{ borderColor: theme.border }}
-                  className="space-y-2 border-b pb-4 last:border-b-0 last:pb-0"
+                  className="space-y-3 border-b pb-5 last:border-b-0 last:pb-0"
                 >
-                  <div style={{ color: theme.textSecondary }} className="text-xs font-mono-tech">
+                  <div
+                    style={{ color: theme.textSecondary }}
+                    className="text-xs font-mono-tech break-words"
+                  >
                     QUERY: <span style={{ color: theme.textPrimary }}>{item.question}</span>
                   </div>
                   <div
@@ -165,9 +168,67 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
                           : theme.border,
                       color: theme.textPrimary,
                     }}
-                    className="border p-3.5 text-sm leading-relaxed whitespace-pre-line"
+                    className="border p-3 sm:p-3.5 space-y-2.5"
                   >
-                    {item.response.answer}
+                    {item.response.sections.map((section) => {
+                      const isWarn = section.tone === 'warning';
+                      const isVerified = section.tone === 'verified';
+                      const isMuted = section.tone === 'muted';
+                      const cardBg = isWarn
+                        ? theme.badgeWarnBg
+                        : isVerified
+                          ? theme.badgeVerifiedBg
+                          : isMuted
+                            ? theme.bgElevated
+                            : theme.bgSurface;
+                      const cardBorder = isWarn
+                        ? theme.badgeWarnBorder
+                        : isVerified
+                          ? theme.badgeVerifiedBorder
+                          : theme.border;
+                      const headingColor = isWarn
+                        ? theme.badgeWarnText
+                        : isVerified
+                          ? theme.badgeVerifiedText
+                          : isMuted
+                            ? theme.textSecondary
+                            : infoColor;
+
+                      return (
+                        <div
+                          key={section.title}
+                          style={{
+                            backgroundColor: cardBg,
+                            borderColor: cardBorder,
+                          }}
+                          className="border p-2.5 sm:p-3"
+                        >
+                          <div
+                            style={{ color: headingColor }}
+                            className="text-[11px] font-mono-tech uppercase tracking-wider font-semibold"
+                          >
+                            {section.title}
+                          </div>
+                          <ul
+                            style={{ color: theme.textPrimary }}
+                            className="mt-1.5 list-disc pl-4 space-y-1 text-xs leading-relaxed break-words"
+                          >
+                            {section.items.map((bullet, idx) => (
+                              <li key={`${section.title}-${idx}`}>{bullet}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      );
+                    })}
+                    <div
+                      style={{
+                        borderColor: theme.border,
+                        color: theme.textMuted,
+                      }}
+                      className="border-t pt-2 text-[11px] font-mono-tech leading-relaxed break-words"
+                    >
+                      {item.response.sourceNote}
+                    </div>
                   </div>
                 </div>
               ))}
@@ -195,7 +256,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
                   borderColor: theme.borderStrong,
                   color: theme.textPrimary,
                 }}
-                className="flex-1 h-11 rounded-xs border px-3.5 text-sm"
+                className="w-full sm:flex-1 h-11 shrink-0 rounded-xs border px-3.5 text-sm"
               />
               <button
                 type="submit"

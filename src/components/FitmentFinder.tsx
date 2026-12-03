@@ -169,7 +169,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
         {/* Header */}
         <div
           style={{ borderColor: isHorizontal ? theme.border : '#1B283C' }}
-          className="flex items-center justify-between gap-2.5 border-b pb-3 mb-3"
+          className="flex flex-wrap items-center justify-between gap-2.5 border-b pb-3 mb-3"
         >
           <div className="flex items-center gap-2.5">
             <div
@@ -326,7 +326,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 value={year}
                 onChange={(e) => handleYearChange(e.target.value)}
                 style={selectStyle}
-                className="w-full h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
               >
                 <option value="">Select Year</option>
                 {clientConfig.fitmentOptions.years.map((y) => (
@@ -350,7 +350,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 value={make}
                 onChange={(e) => handleMakeChange(e.target.value)}
                 style={selectStyle}
-                className="w-full h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
               >
                 <option value="">Select Make</option>
                 {clientConfig.fitmentOptions.makes.map((m) => (
@@ -374,7 +374,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 value={model}
                 onChange={(e) => handleModelChange(e.target.value)}
                 style={selectStyle}
-                className="w-full h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
               >
                 <option value="">Select Model</option>
                 {availableModels.map((mod) => (
@@ -398,7 +398,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 value={vehicleClass}
                 onChange={(e) => handleClassChange(e.target.value)}
                 style={selectStyle}
-                className="w-full h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
               >
                 <option value="">Select Class</option>
                 {clientConfig.fitmentOptions.vehicleClasses.map((vc) => (
@@ -504,7 +504,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                     }
                   }}
                   style={selectStyle}
-                  className="w-14 h-8 rounded-md border px-2 text-xs font-mono-tech text-center"
+                  className="w-14 h-9 sm:h-8 rounded-md border px-2 text-xs font-mono-tech text-center"
                 />
               </div>
 
@@ -512,7 +512,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 type="button"
                 onClick={handleAttach}
                 style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 min-h-[36px] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>Attach vehicle to quote</span>
@@ -597,7 +597,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                             color: theme.accentPrimary,
                           }
                     }
-                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold hover:opacity-80 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                    className="inline-flex items-center justify-center gap-1 rounded-full border px-3 py-1.5 min-h-[36px] text-xs font-semibold hover:opacity-80 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <Plus className="w-3 h-3" aria-hidden="true" />
                     <span>Add</span>
@@ -619,7 +619,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
         {/* Verbatim static disclaimer note */}
         <p
           style={{ borderColor: isHorizontal ? theme.border : '#1B283C', color: theme.textMuted }}
-          className="mt-3 pt-2.5 border-t text-[9px] font-mono-tech leading-snug tracking-wide"
+          className="mt-3 pt-2.5 border-t text-[11px] font-mono-tech leading-snug tracking-wide"
         >
           {clientConfig.fitmentDisclaimer}
         </p>

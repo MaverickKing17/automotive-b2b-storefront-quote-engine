@@ -8,8 +8,16 @@ import {
 } from '../data/clientConfig';
 import { STOREFRONTS, type StorefrontId } from '../data/storefronts';
 
+export interface SpecAssistSectionBlock {
+  title: string;
+  items: string[];
+  tone?: 'default' | 'verified' | 'warning' | 'muted';
+}
+
 export interface SpecAssistAnswer {
   answer: string;
+  sections: SpecAssistSectionBlock[];
+  sourceNote: string;
   matchedSkus: string[];
   isFitmentResponse: boolean;
   isVerifiedFitment?: boolean;
@@ -39,6 +47,167 @@ const OTHER_UNAVAILABLE_META_PATTERN =
 const COMPARISON_PATTERN = /\b(compare|comparison|vs\.?|versus|difference\s+between)\b/i;
 
 const INSTALLATION_QUERY_PATTERN = /\b(install|installation|mounting|commission|setup)\b/i;
+
+const CLASS_8_QUERY_PATTERN = /\bclass\s*8\b/i;
+
+const LOOKUP_DISCLAIMER_NOTE = 'Spec Assist is a catalogue lookup, not a live AI backend.';
+
+interface ProductTypeRule {
+  id: string;
+  label: string;
+  queryPattern: RegExp;
+  matchesProduct: (product: CatalogProduct) => boolean;
+}
+
+const PRODUCT_TYPE_RULES: ProductTypeRule[] = [
+  {
+    id: 'dashcam',
+    label: 'dashcam/camera',
+    queryPattern: /\b(dashcams?|dash\s+cams?|event\s+cameras?|video\s+cameras?)\b/i,
+    matchesProduct: (p) =>
+      /\b(dashcam|camera)\b/i.test(`${p.name} ${p.model ?? ''} ${p.description}`) ||
+      p.keywords.some((kw) => kw === 'dashcam' || kw === 'camera'),
+  },
+  {
+    id: 'gateway',
+    label: 'telematics gateway',
+    queryPattern: /\b(gateways?|telematics\s+gateways?|eld\s+gateways?)\b/i,
+    matchesProduct: (p) =>
+      /\bgateway\b/i.test(`${p.name} ${p.model ?? ''} ${p.description}`) ||
+      p.keywords.includes('gateway'),
+  },
+  {
+    id: 'radar',
+    label: 'blind-spot radar',
+    queryPattern: /\b(radars?|blind[-\s]?spot)\b/i,
+    matchesProduct: (p) =>
+      /\b(radar|blind[-\s]?spot)\b/i.test(`${p.name} ${p.model ?? ''} ${p.description}`) ||
+      p.keywords.some((kw) => kw.includes('radar') || kw.includes('blind')),
+  },
+  {
+    id: 'charger',
+    label: 'charger / EVSE controller',
+    queryPattern:
+      /\b(chargers?|evse|charger\s+controllers?|pedestals?|wallbox(?:es)?|dispensers?)\b/i,
+    matchesProduct: (p) =>
+      /\b(charger|pedestal|wallbox|dispenser)\b/i.test(
+        `${p.name} ${p.model ?? ''} ${p.description}`
+      ) ||
+      p.keywords.some((kw) =>
+        ['charger', 'pedestal', 'wallbox', 'dispenser'].includes(kw)
+      ),
+  },
+  {
+    id: 'load_controller',
+    label: 'load management controller',
+    queryPattern: /\b(load\s+(?:management|controllers?)|load\s+balancing)\b/i,
+    matchesProduct: (p) =>
+      /\b(load\s+controller|energy\s+controller)\b/i.test(`${p.name} ${p.description}`) ||
+      (p.keywords.includes('load') && p.keywords.includes('controller')),
+  },
+  {
+    id: 'metering',
+    label: 'CT sub-metering kit',
+    queryPattern: /\b(metering|sub[-\s]?metering|ct\s+metering)\b/i,
+    matchesProduct: (p) =>
+      /\b(metering|sub[-\s]?metering)\b/i.test(`${p.name} ${p.description}`) ||
+      p.keywords.some((kw) => kw === 'metering' || kw === 'ct'),
+  },
+  {
+    id: 'harness',
+    label: 'wiring harness / Y-splitter',
+    queryPattern: /\b(harness(?:es)?|y[-\s]?splitters?|wiring\s+bundles?)\b/i,
+    matchesProduct: (p) =>
+      /\b(harness|y[-\s]?splitter)\b/i.test(`${p.name} ${p.model ?? ''} ${p.description}`) ||
+      p.keywords.some((kw) => kw === 'harness' || kw === 'y-splitter' || kw === 'wiring'),
+  },
+  {
+    id: 'tracker',
+    label: 'GPS tracker',
+    queryPattern: /\b(trackers?|gps\s+trackers?)\b/i,
+    matchesProduct: (p) =>
+      /\btracker\b/i.test(`${p.name} ${p.description}`) || p.keywords.includes('tracker'),
+  },
+  {
+    id: 'eld_tablet',
+    label: 'ELD compliance tablet',
+    queryPattern: /\b(eld\s+tablets?|tablets?|cab\s+displays?|terminals?)\b/i,
+    matchesProduct: (p) =>
+      /\b(tablet|terminal|display)\b/i.test(`${p.name} ${p.description}`) ||
+      p.keywords.includes('tablet'),
+  },
+  {
+    id: 'beacon',
+    label: 'trailer / asset beacon',
+    queryPattern: /\b(beacons?|trailer\s+beacons?|asset\s+beacons?)\b/i,
+    matchesProduct: (p) =>
+      /\bbeacon\b/i.test(`${p.name} ${p.description}`) || p.keywords.includes('beacon'),
+  },
+  {
+    id: 'probe_sensor',
+    label: 'sensor / probe',
+    queryPattern: /\b(sensors?|probes?|fatigue\s+sensors?|cold[-\s]?chain\s+sensors?|park[-\s]?assist)\b/i,
+    matchesProduct: (p) =>
+      /\b(sensor|probe|alarm)\b/i.test(`${p.name} ${p.model ?? ''} ${p.description}`) ||
+      p.keywords.some((kw) => ['sensor', 'probe', 'fatigue'].includes(kw)),
+  },
+  {
+    id: 'antenna',
+    label: 'antenna',
+    queryPattern: /\b(antennas?|mimo)\b/i,
+    matchesProduct: (p) =>
+      /\b(antenna|mimo)\b/i.test(`${p.name} ${p.description}`) ||
+      p.keywords.some((kw) => kw === 'antenna' || kw === 'mimo'),
+  },
+  {
+    id: 'shelving',
+    label: 'van shelving',
+    queryPattern: /\b(shelving|shelves|storage\s+shelving)\b/i,
+    matchesProduct: (p) =>
+      /\bshelving\b/i.test(`${p.name} ${p.description}`) || p.keywords.includes('shelving'),
+  },
+  {
+    id: 'partition',
+    label: 'safety partition / bulkhead',
+    queryPattern: /\b(partitions?|bulkheads?|safety\s+kits?)\b/i,
+    matchesProduct: (p) =>
+      /\b(partition|bulkhead|park-assist|alarm)\b/i.test(`${p.name} ${p.description}`) ||
+      p.keywords.some((kw) => ['partition', 'bulkhead', 'safety'].includes(kw)),
+  },
+  {
+    id: 'lightbar',
+    label: 'LED lightbar / lighting',
+    queryPattern: /\b(lightbars?|light\s+bars?|lighting|strobes?)\b/i,
+    matchesProduct: (p) =>
+      /\b(lightbar|strobe|light)\b/i.test(`${p.name} ${p.description}`) ||
+      p.keywords.some((kw) => ['lightbar', 'lighting', 'strobe'].includes(kw)),
+  },
+  {
+    id: 'rack',
+    label: 'ladder rack',
+    queryPattern: /\b(ladder\s+racks?|racks?)\b/i,
+    matchesProduct: (p) =>
+      /\brack\b/i.test(`${p.name} ${p.description}`) || p.keywords.includes('rack'),
+  },
+  {
+    id: 'inverter',
+    label: 'power inverter',
+    queryPattern: /\b(inverters?|power\s+inverters?)\b/i,
+    matchesProduct: (p) =>
+      /\binverter\b/i.test(`${p.name} ${p.description}`) || p.keywords.includes('inverter'),
+  },
+  {
+    id: 'bollard',
+    label: 'protection bollard',
+    queryPattern: /\b(bollards?)\b/i,
+    matchesProduct: (p) =>
+      /\bbollard\b/i.test(`${p.name} ${p.description}`) || p.keywords.includes('bollard'),
+  },
+];
+
+function getRequestedProductTypes(query: string): ProductTypeRule[] {
+  return PRODUCT_TYPE_RULES.filter((rule) => rule.queryPattern.test(query));
+}
 
 function normalizeText(input: string): string {
   return input.toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -164,21 +333,47 @@ const QUERY_STOPWORDS = new Set([
   'contains',
   'required',
   'supported',
+  'support',
+  'supports',
   'maximum',
   'minimum',
+  'show',
+  'sample',
+  'cad',
+  'pricing',
+  'tiers',
+  'tier',
+  'trucks',
+  'truck',
 ]);
+
+function matches24vSpec(product: CatalogProduct): boolean {
+  const power = product.specs.power.toLowerCase();
+  return /\b24v\b|9[–-]32v|9[–-]36v/i.test(power) && !power.includes('240v');
+}
 
 function findMatchingProducts(
   query: string,
   catalog: CatalogProduct[],
   options: { suppressGenericHarnessBoost?: boolean } = {}
-): CatalogProduct[] {
+): {
+  directMatches: CatalogProduct[];
+  related24vProducts: CatalogProduct[];
+  requestedTypes: ProductTypeRule[];
+} {
   const explicitlyMentioned = extractMentionedSkus(query, catalog);
+  const requestedTypes = getRequestedProductTypes(query);
+
   if (explicitlyMentioned.length > 0) {
-    return explicitlyMentioned;
+    return {
+      directMatches: explicitlyMentioned,
+      related24vProducts: [],
+      requestedTypes,
+    };
   }
 
   const q = normalizeText(query);
+  const asks24v = /\b24v\b/i.test(q);
   const tokens = q.split(' ').filter((t) => {
     if (t.length < 2) return false;
     if (QUERY_STOPWORDS.has(t)) return false;
@@ -199,22 +394,19 @@ function findMatchingProducts(
     const specBlob = `${product.specs.power} ${product.specs.interface} ${product.specs.ipRating} ${product.description}`.toLowerCase();
 
     if (q.includes(skuLower)) score += 24;
-    if (q.includes('dashcam') || q.includes('dashcams')) {
-      if (nameLower.includes('dashcam')) score += 12;
-      else if (product.category === 'Video Telematics') score += 4;
+    if (requestedTypes.length > 0 && requestedTypes.some((rule) => rule.matchesProduct(product))) {
+      score += 14;
     }
     if (
-      q.includes('class 8') &&
-      (product.specs.power.includes('24V') ||
-        product.specs.power.includes('36V') ||
-        product.specs.interface.includes('J1939'))
+      CLASS_8_QUERY_PATTERN.test(q) &&
+      (matches24vSpec(product) || product.specs.interface.includes('J1939'))
     ) {
-      score += 6;
+      score += 4;
     }
-    if (q.includes('24v') && product.specs.power.toLowerCase().includes('24v')) {
+    if (asks24v && matches24vSpec(product)) {
       score += 8;
     }
-    if (q.includes('12v') && product.specs.power.toLowerCase().includes('12v')) {
+    if (/\b12v\b/i.test(q) && /\b12v\b|9[–-]32v|9[–-]36v/i.test(product.specs.power)) {
       score += 8;
     }
     if (q.includes('480v') && specBlob.includes('480v')) {
@@ -240,27 +432,124 @@ function findMatchingProducts(
     return { product, score };
   });
 
-  return scored
+  const candidates = scored
     .filter((item) => item.score >= 6)
     .sort((a, b) => b.score - a.score)
     .map((item) => item.product);
+
+  // Strict product-type filtering: when a specific product type is asked (e.g. dashcams),
+  // direct matches only include products matching the asked-for type(s).
+  if (requestedTypes.length > 0) {
+    const directMatches = candidates.filter((p) =>
+      requestedTypes.some((rule) => rule.matchesProduct(p))
+    );
+    const directSkus = new Set(directMatches.map((p) => p.sku));
+    const related24vProducts = asks24v
+      ? catalog.filter((p) => !directSkus.has(p.sku) && matches24vSpec(p))
+      : [];
+    return { directMatches, related24vProducts, requestedTypes };
+  }
+
+  return {
+    directMatches: candidates,
+    related24vProducts: [],
+    requestedTypes,
+  };
 }
 
-function formatProductDetailLine(product: CatalogProduct): string {
-  const meta = getNormalizedProductMetadata(product);
+function formatPricingBullet(product: CatalogProduct): string {
   const tier1 = getTier1Price(product);
   const tier2 = product.tiers[1];
-  const tier2Text =
-    tier2 && tier2.unitPrice !== null ? ` | ${tier2.label}: ${formatCad(tier2.unitPrice)}` : '';
-  return [
-    `${product.name} (${product.category})`,
-    `Specs (Sample): Power ${product.specs.power} | Interface ${product.specs.interface} | Rating ${product.specs.ipRating}`,
-    `Manufacturer: ${meta.manufacturer}`,
-    `Installation: ${meta.installationRequirements}`,
-    `Accessories: ${meta.accessoryRequirements.note}`,
-    `Compatibility: ${meta.compatibilityProfile.scopeNote}`,
-    `Sample CAD Pricing: From ${formatCad(tier1)} / ${product.unitLabel}${tier2Text} (50+: formal quote)`,
-  ].join('\n');
+  const tier3 = product.tiers[2];
+  const parts = [`${product.sku}: 1–9 Units: ${formatCad(tier1)} / ${product.unitLabel}`];
+  if (tier2 && tier2.unitPrice !== null) {
+    parts.push(`${tier2.label}: ${formatCad(tier2.unitPrice)} / ${product.unitLabel}`);
+  }
+  if (tier3) {
+    parts.push(
+      tier3.unitPrice !== null
+        ? `${tier3.label}: ${formatCad(tier3.unitPrice)} / ${product.unitLabel}`
+        : `${tier3.label}: ${tier3.formalQuoteText ?? 'Subject to formal fleet quote'}`
+    );
+  }
+  return parts.join(' · ');
+}
+
+function formatPowerInterfaceBullet(product: CatalogProduct): string {
+  return `${product.sku}: Power ${product.specs.power} · Interface ${product.specs.interface} · Rating ${product.specs.ipRating}`;
+}
+
+function formatProductTypeMismatchNote(product: CatalogProduct): string {
+  const lower = product.name.toLowerCase();
+  if (lower.includes('gateway')) return 'telematics gateway, not a dashcam';
+  if (lower.includes('radar')) return 'blind-spot radar kit, not a dashcam';
+  if (lower.includes('fatigue') || lower.includes('sensor')) return 'cabin sensor, not a dashcam';
+  if (lower.includes('harness') || lower.includes('splitter')) return 'wiring harness, not a dashcam';
+  return `${product.category}, not a dashcam`;
+}
+
+function buildStructuredResponse(params: {
+  sections: SpecAssistSectionBlock[];
+  citedSkus: string[];
+  isFitmentResponse: boolean;
+  isVerifiedFitment?: boolean;
+}): SpecAssistAnswer {
+  const { sections, citedSkus, isFitmentResponse, isVerifiedFitment } = params;
+  const sourcePrefix =
+    citedSkus.length > 0 ? `Source SKUs: ${citedSkus.join(', ')}` : 'Source: Published sample catalogue';
+  const sourceNote = `${sourcePrefix} · ${LOOKUP_DISCLAIMER_NOTE}`;
+
+  const answerText = [
+    ...sections.map(
+      (sec) => `${sec.title}:\n${sec.items.map((item) => `• ${item}`).join('\n')}`
+    ),
+    sourceNote,
+  ].join('\n\n');
+
+  return {
+    answer: answerText,
+    sections,
+    sourceNote,
+    matchedSkus: citedSkus,
+    isFitmentResponse,
+    isVerifiedFitment,
+  };
+}
+
+function buildFitmentNoteForProducts(
+  query: string,
+  products: CatalogProduct[],
+  storefrontId: StorefrontId
+): { items: string[]; isWarning: boolean } {
+  const asksClass8 = CLASS_8_QUERY_PATTERN.test(query);
+  const items: string[] = [];
+
+  if (asksClass8) {
+    items.push('Class 8 fitment requires supplier confirmation.');
+  }
+
+  for (const p of products) {
+    const meta = getNormalizedProductMetadata(p);
+    if (meta.compatibilityProfile.deploymentEnvironment === 'stationary-depot') {
+      items.push(`${p.sku}: Not Compatible for on-vehicle chassis mounting (stationary depot equipment).`);
+    } else if (storefrontId === 'astrateq') {
+      items.push(`${p.sku}: ${meta.compatibilityProfile.scopeNote}`);
+    } else {
+      items.push(
+        `${p.sku}: Vehicle-specific chassis fitment is not verified in the demonstration catalogue and requires supplier confirmation.`
+      );
+    }
+  }
+
+  if (items.length === 0) {
+    items.push(
+      asksClass8
+        ? 'Class 8 fitment requires supplier confirmation.'
+        : 'Vehicle compatibility is not verified from electrical specs alone and requires supplier confirmation.'
+    );
+  }
+
+  return { items, isWarning: true };
 }
 
 export function answerSpecAssistQuestion(
@@ -272,102 +561,231 @@ export function answerSpecAssistQuestion(
   const catalog = storefront.products;
 
   if (!query) {
-    return {
-      answer:
-        'Enter a hardware specification question (e.g., power input, interface, IP rating, comparison, or SKU) or ask about vehicle fitment using exact year, make, model, and vehicle class.',
-      matchedSkus: [],
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items: [
+            'No query entered yet. Ask about SKU specifications, power input, interface, CAD pricing tiers, product comparisons, or exact vehicle fitment.',
+          ],
+        },
+      ],
+      citedSkus: [],
       isFitmentResponse: false,
-    };
+    });
   }
 
   const explicitSkus = extractMentionedSkus(query, catalog);
 
-  // 1. Negative test: missing electrical limits (e.g. maximum supported voltage when unpublished)
+  // 1. Missing electrical limits (e.g. maximum supported voltage when unpublished)
   if (MAX_VOLTAGE_QUERY_PATTERN.test(query)) {
-    const targets = explicitSkus.length > 0 ? explicitSkus : findMatchingProducts(query, catalog);
-    if (targets.length === 0) {
-      return {
-        answer:
-          'Information unavailable in demonstration catalogue: no maximum supported voltage limit is published when a product does not specify numeric voltage bounds.\n\nIn the published Astrateq sample catalogue, only AST-208 lists a numeric range (9–32V DC). AST-104, AST-316, AST-537, and AST-640 list nominal "12V/24V" only, and AST-422 lists "wide-range DC" without numeric min/max ratings. Maximum/peak surge voltage limits cannot be inferred and require supplier engineering confirmation.',
-        matchedSkus: [],
-        isFitmentResponse: false,
-      };
-    }
+    const targets =
+      explicitSkus.length > 0 ? explicitSkus : findMatchingProducts(query, catalog).directMatches;
+    const targetList = targets.slice(0, 3);
 
-    const details = targets.map((p) => {
-      const hasBoundedRange = /\d+\s*[–-]\s*\d+\s*v/i.test(p.specs.power);
-      return hasBoundedRange
-        ? `${p.sku}: Published input range is "${p.specs.power}" (sample data). Peak transient / surge overvoltage limits beyond this range are not published and require supplier confirmation.`
-        : `${p.sku}: Published catalogue value is "${p.specs.power}" only — no numeric maximum supported voltage limit is published in the demonstration catalogue. Maximum voltage cannot be inferred and requires supplier confirmation.`;
+    const evidenceItems =
+      targetList.length > 0
+        ? targetList.map((p) => {
+            const hasBoundedRange = /\d+\s*[–-]\s*\d+\s*v/i.test(p.specs.power);
+            return hasBoundedRange
+              ? `${p.sku}: Published range is "${p.specs.power}" only (surge/peak transient limits unpublished).`
+              : `${p.sku}: Published nominal value is "${p.specs.power}" only (no numeric min/max or peak surge limits published).`;
+          })
+        : [
+            'In the Astrateq demonstration catalogue, only AST-208 lists a numeric range (9–32V DC). AST-104, AST-316, AST-537, and AST-640 list nominal "12V/24V" only, and AST-422 lists "wide-range DC".',
+          ];
+
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items:
+            targetList.length > 0
+              ? targetList.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+              : ['No single SKU narrowed — see electrical catalogue summary below.'],
+        },
+        {
+          title: 'Power/interface evidence',
+          items: evidenceItems,
+        },
+        {
+          title: 'Fitment status',
+          items: ['Nominal or bounded voltage specs alone do not verify chassis compatibility.'],
+          tone: 'warning',
+        },
+        {
+          title: 'Pricing shown',
+          items:
+            targetList.length > 0
+              ? targetList.map(formatPricingBullet)
+              : ['Specify a product SKU to view CAD volume tiers.'],
+        },
+        {
+          title: 'Supplier confirmation needed',
+          items: [
+            'Exact maximum continuous, cranking-dip, and load-dump surge voltage limits (unavailable in demonstration catalogue).',
+          ],
+          tone: 'warning',
+        },
+      ],
+      citedSkus: targetList.map((p) => p.sku),
+      isFitmentResponse: false,
     });
-
-    return {
-      answer: `Missing voltage limit specification:\n${details.join('\n')}\n\nSource: ${targets.map((p) => p.sku).join(', ')} (sample demonstration data; supplier confirmation required)`,
-      matchedSkus: targets.map((p) => p.sku),
-      isFitmentResponse: false,
-    };
   }
 
-  // 2. Negative test: undocumented regulatory/safety certifications
+  // 2. Undocumented regulatory/safety certifications
   if (CERTIFICATION_QUERY_PATTERN.test(query)) {
-    const targets = explicitSkus.length > 0 ? explicitSkus : findMatchingProducts(query, catalog);
-    const citedDetails =
-      targets.length > 0
-        ? `\n\nPublished sample enclosure rating only (${targets
-            .map((p) => `${p.sku}: ${p.specs.ipRating}`)
-            .join('; ')}) — enclosure ingress protection ratings are not regulatory, safety, emissions, or OEM certifications.`
-        : '';
+    const targets =
+      explicitSkus.length > 0 ? explicitSkus : findMatchingProducts(query, catalog).directMatches;
+    const targetList = targets.slice(0, 3);
 
-    return {
-      answer: `Information unavailable in demonstration catalogue: no regulatory, safety, wireless, or OEM certifications (such as FCC, UL, CSA, CE, SAE, FMCSA, or ISO approvals) are documented for ${storefront.brandName} sample products. Request formal compliance documentation from the supplier via RFQ.${citedDetails}`,
-      matchedSkus: targets.map((p) => p.sku),
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items:
+            targetList.length > 0
+              ? targetList.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+              : [`${storefront.brandName} demonstration catalogue checked (no compliance certificates published).`],
+        },
+        {
+          title: 'Power/interface evidence',
+          items:
+            targetList.length > 0
+              ? targetList.map(
+                  (p) =>
+                    `${p.sku}: Power ${p.specs.power} · Interface ${p.specs.interface} · Ingress rating ${p.specs.ipRating} (enclosure IP/NEMA rating is not a regulatory or safety certification).`
+                )
+              : ['Only IP / NEMA enclosure ratings are published in sample product records.'],
+        },
+        {
+          title: 'Fitment status',
+          items: ['Regulatory approval status cannot be inferred from enclosure ratings or voltage specs.'],
+          tone: 'warning',
+        },
+        {
+          title: 'Pricing shown',
+          items:
+            targetList.length > 0
+              ? targetList.map(formatPricingBullet)
+              : ['Specify a SKU to display sample CAD pricing tiers.'],
+        },
+        {
+          title: 'Supplier confirmation needed',
+          items: [
+            'Formal regulatory, wireless, emissions, safety, or OEM certifications (FCC, UL, CSA, CE, SAE, FMCSA, ISO) are unavailable in this demonstration catalogue and must be requested via RFQ.',
+          ],
+          tone: 'warning',
+        },
+      ],
+      citedSkus: targetList.map((p) => p.sku),
       isFitmentResponse: false,
-    };
+    });
   }
 
-  // 3. Negative test: harness question when catalogue contains no harness info for target or generically
+  // 3. Harness questions
   if (HARNESS_QUERY_PATTERN.test(query) && !COMPARISON_PATTERN.test(query)) {
     const targets =
       explicitSkus.length > 0
         ? explicitSkus
-        : findMatchingProducts(query, catalog, { suppressGenericHarnessBoost: true });
+        : findMatchingProducts(query, catalog, { suppressGenericHarnessBoost: true }).directMatches;
+    const targetList = targets.slice(0, 3);
 
-    if (targets.length === 0) {
-      return {
-        answer:
-          'Information unavailable in demonstration catalogue: no vehicle-specific installation harness requirement can be confirmed without a product SKU and vehicle year/make/model/class.\n\nWhere no harness information is published for a product or vehicle in the catalogue, Spec Assist will not assume or substitute a harness. Request a harness pinout check from the supplier via RFQ.',
-        matchedSkus: [],
-        isFitmentResponse: false,
-      };
-    }
-
-    const harnessLines = targets.map((p) => {
-      const meta = getNormalizedProductMetadata(p);
-      if (meta.accessoryRequirements.recommendedSku) {
-        return `${p.sku}: ${meta.accessoryRequirements.note} (Note: required vs. optional vehicle-specific harness pinouts are not published in this demo catalogue and require supplier confirmation.)`;
-      }
-      return `${p.sku}: No installation harness requirement is listed in the demonstration catalogue. ${meta.accessoryRequirements.note}`;
-    });
-
-    return {
-      answer: `${harnessLines.join('\n')}\n\nSource: ${targets.map((p) => p.sku).join(', ')} (sample demonstration data)`,
-      matchedSkus: targets.map((p) => p.sku),
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items:
+            targetList.length > 0
+              ? targetList.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+              : ['No vehicle-specific harness requirement is listed without a target SKU and vehicle year/make/model/class.'],
+        },
+        {
+          title: 'Power/interface evidence',
+          items:
+            targetList.length > 0
+              ? targetList.map((p) => {
+                  const meta = getNormalizedProductMetadata(p);
+                  return `${p.sku}: ${p.specs.power} · ${p.specs.interface} — ${meta.accessoryRequirements.note}`;
+                })
+              : ['Harness connector pinouts depend on both hardware SKU and vehicle chassis interface.'],
+        },
+        {
+          title: 'Fitment status',
+          items: [
+            'Required vs. optional vehicle-specific harness compatibility is not confirmed from SKU metadata alone.',
+          ],
+          tone: 'warning',
+        },
+        {
+          title: 'Pricing shown',
+          items:
+            targetList.length > 0
+              ? targetList.map(formatPricingBullet)
+              : ['Specify a product or harness SKU (such as AST-640) to view sample CAD tiers.'],
+        },
+        {
+          title: 'Supplier confirmation needed',
+          items: [
+            'Vehicle-specific connector pinouts, adapter cables, and whether an accessory harness is mandatory for your chassis.',
+          ],
+          tone: 'warning',
+        },
+      ],
+      citedSkus: targetList.map((p) => p.sku),
       isFitmentResponse: false,
-    };
+    });
   }
 
-  // 4. Negative test: universal compatibility / guarantees / unlisted vehicles
+  // 4. Universal compatibility / guarantees / unlisted vehicles
   if (
     UNIVERSAL_FITMENT_PATTERN.test(query) &&
     (FITMENT_INTENT_PATTERN.test(query) || VEHICLE_MENTION_PATTERN.test(query))
   ) {
-    return {
-      answer:
-        'Requires confirmation — compatibility cannot be guaranteed across an entire vehicle brand, model family, or for any unlisted vehicle.\n\nIn this demonstration catalogue, compatibility is never inferred from vehicle make, category, or year. Published sample matrix coverage exists only for exact listed combinations (2025 Rivian EDV 700 Commercial EV for AST-104 and AST-640; 2025 Ford Transit 350 Cargo Van is marked Requires Confirmation). Any unlisted vehicle or SKU lacks published compatibility data and requires supplier engineering confirmation via RFQ.',
-      matchedSkus: explicitSkus.map((p) => p.sku),
+    const targetList = explicitSkus.slice(0, 3);
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items:
+            targetList.length > 0
+              ? targetList.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+              : ['Compatibility cannot be guaranteed across any entire vehicle make, model family, or unlisted vehicle.'],
+        },
+        {
+          title: 'Power/interface evidence',
+          items:
+            targetList.length > 0
+              ? targetList.map(formatPowerInterfaceBullet)
+              : ['Electrical compatibility (e.g., 12V/24V or 9–32V DC) does not establish chassis-wide fitment.'],
+        },
+        {
+          title: 'Fitment status',
+          items: [
+            'Requires Confirmation — compatibility is never inferred across brands, years, or vehicle classes.',
+            'Published sample matrix records exist only for exact combinations (e.g., 2025 Rivian EDV 700 Commercial EV is Verified for AST-104 and AST-640; 2025 Ford Transit 350 Cargo Van is Requires Confirmation).',
+          ],
+          tone: 'warning',
+        },
+        {
+          title: 'Pricing shown',
+          items:
+            targetList.length > 0
+              ? targetList.map(formatPricingBullet)
+              : ['Select an exact SKU in the hardware catalogue to review CAD pricing tiers.'],
+        },
+        {
+          title: 'Supplier confirmation needed',
+          items: [
+            'Submit your exact vehicle year, make, model, vehicle class, and power source via RFQ for engineering sign-off.',
+          ],
+          tone: 'warning',
+        },
+      ],
+      citedSkus: targetList.map((p) => p.sku),
       isFitmentResponse: true,
       isVerifiedFitment: false,
-    };
+    });
   }
 
   // 5. Vehicle-specific fitment lookup
@@ -378,22 +796,58 @@ export function answerSpecAssistQuestion(
   if (isFitmentQuery) {
     const matrixResult = matchesMatrixEntry(query, catalog);
     const mentionedDepot = explicitSkus.find(
-      (p) => getNormalizedProductMetadata(p).compatibilityProfile.deploymentEnvironment === 'stationary-depot'
+      (p) =>
+        getNormalizedProductMetadata(p).compatibilityProfile.deploymentEnvironment ===
+          'stationary-depot' ||
+        p.category === 'EV Power & Diagnostics' ||
+        p.category === 'AC Depot Chargers' ||
+        p.category === 'DC Fast Charging'
     );
 
     if (mentionedDepot) {
       const meta = getNormalizedProductMetadata(mentionedDepot);
-      return {
-        answer: `Not Compatible (for in-vehicle chassis mounting): ${mentionedDepot.name} is stationary depot equipment (${mentionedDepot.specs.interface}), not a vehicle-mounted hardware unit. ${meta.compatibilityProfile.scopeNote}\n\nSource: ${mentionedDepot.sku} (sample demonstration data)`,
-        matchedSkus: [mentionedDepot.sku],
+      return buildStructuredResponse({
+        sections: [
+          {
+            title: 'Direct catalogue matches',
+            items: [`${mentionedDepot.sku} — ${mentionedDepot.name} (${mentionedDepot.category})`],
+          },
+          {
+            title: 'Power/interface evidence',
+            items: [
+              formatPowerInterfaceBullet(mentionedDepot),
+              'Stationary depot infrastructure hardware — not an in-vehicle mounted unit.',
+            ],
+          },
+          {
+            title: 'Fitment status',
+            items: [
+              `Not Compatible for in-vehicle chassis mounting: ${meta.compatibilityProfile.scopeNote}`,
+            ],
+            tone: 'warning',
+          },
+          {
+            title: 'Pricing shown',
+            items: [formatPricingBullet(mentionedDepot)],
+          },
+          {
+            title: 'Supplier confirmation needed',
+            items: [
+              'Confirm depot site electrical service, OCPP network setup, and charging bay layout via RFQ.',
+            ],
+            tone: 'warning',
+          },
+        ],
+        citedSkus: [mentionedDepot.sku],
         isFitmentResponse: true,
         isVerifiedFitment: false,
-      };
+      });
     }
 
     if (matrixResult.entry) {
       const entry = matrixResult.entry;
-      const requestedSku = explicitSkus[0]?.sku;
+      const requestedProduct = explicitSkus[0];
+      const requestedSku = requestedProduct?.sku;
       const evalResult = evaluateVehicleFitment(
         {
           year: entry.year,
@@ -407,143 +861,456 @@ export function answerSpecAssistQuestion(
 
       if (evalResult.status === 'verified') {
         const verifiedScope = entry.compatibleSkus?.length
-          ? entry.compatibleSkus.join(', ')
-          : requestedSku || 'listed sample SKUs';
-        const targetSku = requestedSku ?? entry.compatibleSkus?.[0] ?? catalog[0].sku;
+          ? entry.compatibleSkus
+          : requestedSku
+            ? [requestedSku]
+            : [];
+        const targetProducts = requestedProduct
+          ? [requestedProduct]
+          : catalog.filter((p) => verifiedScope.includes(p.sku));
         const harnessSku = entry.recommendedHarnessSku;
-        const citedSkus =
-          harnessSku && harnessSku !== targetSku ? [targetSku, harnessSku] : [targetSku];
+        const citedSkus = Array.from(
+          new Set([
+            ...targetProducts.map((p) => p.sku),
+            ...(harnessSku ? [harnessSku] : []),
+          ])
+        );
 
-        return {
-          answer: `Verified (sample fitment matrix): ${entry.year} ${entry.make} ${entry.model} (${entry.vehicleClass}) is marked Verified in the sample matrix for ${
-            requestedSku ? requestedSku : verifiedScope
-          }. ${entry.notes}${
-            !requestedSku
-              ? ` Note: other SKUs not listed in [${verifiedScope}] remain Requires Confirmation.`
-              : ''
-          }\n\nSource: ${citedSkus.join(', ')} (sample demonstration matrix — supplier confirmation applies at RFQ)`,
-          matchedSkus: citedSkus,
+        return buildStructuredResponse({
+          sections: [
+            {
+              title: 'Direct catalogue matches',
+              items:
+                targetProducts.length > 0
+                  ? targetProducts.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+                  : [`Sample matrix entry: ${entry.year} ${entry.make} ${entry.model} (${entry.vehicleClass})`],
+            },
+            {
+              title: 'Power/interface evidence',
+              items: targetProducts.map(formatPowerInterfaceBullet),
+            },
+            {
+              title: 'Fitment status',
+              items: [
+                `Verified (sample fitment matrix) for ${entry.year} ${entry.make} ${entry.model} (${entry.vehicleClass}).`,
+                entry.notes,
+              ],
+              tone: 'verified',
+            },
+            {
+              title: 'Pricing shown',
+              items: targetProducts.map(formatPricingBullet),
+            },
+            {
+              title: 'Supplier confirmation needed',
+              items: [
+                harnessSku
+                  ? `Final ${harnessSku} connector pinout and vehicle trim confirmation at RFQ.`
+                  : 'Final vehicle connector pinout and installation confirmation at RFQ.',
+              ],
+            },
+          ],
+          citedSkus,
           isFitmentResponse: true,
           isVerifiedFitment: true,
-        };
+        });
       }
 
       if (evalResult.status === 'not-compatible') {
-        return {
-          answer: `Not Compatible: ${evalResult.summaryText}\n\nSource: ${requestedSku ?? 'Sample fitment matrix'}`,
-          matchedSkus: requestedSku ? [requestedSku] : [],
+        const cited = requestedProduct ? [requestedProduct] : [];
+        return buildStructuredResponse({
+          sections: [
+            {
+              title: 'Direct catalogue matches',
+              items: cited.map((p) => `${p.sku} — ${p.name} (${p.category})`),
+            },
+            {
+              title: 'Power/interface evidence',
+              items: cited.map(formatPowerInterfaceBullet),
+            },
+            {
+              title: 'Fitment status',
+              items: [`Not Compatible: ${evalResult.summaryText}`],
+              tone: 'warning',
+            },
+            {
+              title: 'Pricing shown',
+              items:
+                cited.length > 0
+                  ? cited.map(formatPricingBullet)
+                  : ['Not applicable — incompatible SKU.'],
+            },
+            {
+              title: 'Supplier confirmation needed',
+              items: ['Request an alternative compatible hardware SKU from the supplier via RFQ.'],
+              tone: 'warning',
+            },
+          ],
+          citedSkus: cited.map((p) => p.sku),
           isFitmentResponse: true,
           isVerifiedFitment: false,
-        };
+        });
       }
 
-      const citedSkus = requestedSku ? [requestedSku] : [];
-      return {
-        answer: `Requires Confirmation: ${entry.year} ${entry.make} ${entry.model} (${entry.vehicleClass}) — ${evalResult.summaryText} Attach this vehicle group to your quote request for supplier engineering confirmation.\n\nSource: ${citedSkus.length > 0 ? citedSkus.join(', ') : 'Sample fitment matrix'} (sample demonstration data)`,
-        matchedSkus: citedSkus,
+      const targetProducts = requestedProduct ? [requestedProduct] : [];
+      return buildStructuredResponse({
+        sections: [
+          {
+            title: 'Direct catalogue matches',
+            items:
+              targetProducts.length > 0
+                ? targetProducts.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+                : [`Vehicle queried: ${entry.year} ${entry.make} ${entry.model} (${entry.vehicleClass})`],
+          },
+          {
+            title: 'Power/interface evidence',
+            items:
+              targetProducts.length > 0
+                ? targetProducts.map(formatPowerInterfaceBullet)
+                : ['No hardware SKU power profile specified in query.'],
+          },
+          {
+            title: 'Fitment status',
+            items: [
+              `Requires Confirmation (${entry.year} ${entry.make} ${entry.model} · ${entry.vehicleClass}): ${evalResult.summaryText}`,
+            ],
+            tone: 'warning',
+          },
+          {
+            title: 'Pricing shown',
+            items:
+              targetProducts.length > 0
+                ? targetProducts.map(formatPricingBullet)
+                : ['Select a hardware SKU in the catalogue to inspect sample CAD pricing tiers.'],
+          },
+          {
+            title: 'Supplier confirmation needed',
+            items: [
+              'Upfitter auxiliary/diagnostic pinout verification and vehicle trim review at RFQ.',
+            ],
+            tone: 'warning',
+          },
+        ],
+        citedSkus: targetProducts.map((p) => p.sku),
         isFitmentResponse: true,
         isVerifiedFitment: false,
-      };
+      });
     }
 
-    return {
-      answer: `Requires Confirmation (missing compatibility data): No compatibility record exists for that exact vehicle in the published sample matrix, and compatibility cannot be inferred from similar models or vehicle classes. ${clientConfig.specAssistEscalationText}`,
-      matchedSkus: explicitSkus.map((p) => p.sku),
+    const citedProducts = explicitSkus.slice(0, 3);
+    const asksClass8 = CLASS_8_QUERY_PATTERN.test(query);
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items:
+            citedProducts.length > 0
+              ? citedProducts.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+              : ['No exact matching vehicle record found in published sample matrix.'],
+        },
+        {
+          title: 'Power/interface evidence',
+          items:
+            citedProducts.length > 0
+              ? [
+                  ...citedProducts.map(formatPowerInterfaceBullet),
+                  'Nominal voltage/interface specs do not by themselves prove compatibility with an unlisted chassis.',
+                ]
+              : ['Electrical compatibility cannot be verified without both a SKU and a published vehicle record.'],
+        },
+        {
+          title: 'Fitment status',
+          items: [
+            asksClass8
+              ? 'Class 8 fitment requires supplier confirmation.'
+              : 'Requires Confirmation (missing compatibility data) — no published record exists for this vehicle in the sample matrix.',
+            clientConfig.specAssistEscalationText,
+          ],
+          tone: 'warning',
+        },
+        {
+          title: 'Pricing shown',
+          items:
+            citedProducts.length > 0
+              ? citedProducts.map(formatPricingBullet)
+              : ['Select any SKU from the catalogue to view sample CAD tiers.'],
+        },
+        {
+          title: 'Supplier confirmation needed',
+          items: [
+            'Exact year, make, model, vehicle class, power source, and connector pinout confirmation via RFQ.',
+          ],
+          tone: 'warning',
+        },
+      ],
+      citedSkus: citedProducts.map((p) => p.sku),
       isFitmentResponse: true,
       isVerifiedFitment: false,
-    };
+    });
   }
 
   // 6. Product comparisons
   if (COMPARISON_PATTERN.test(query) || explicitSkus.length >= 2) {
-    const compareList =
+    const compareResult =
       explicitSkus.length >= 2
-        ? explicitSkus
-        : findMatchingProducts(query, catalog).slice(0, 3);
+        ? { directMatches: explicitSkus, related24vProducts: [] as CatalogProduct[] }
+        : findMatchingProducts(query, catalog);
+    const compareList = compareResult.directMatches.slice(0, 3);
 
     if (compareList.length < 2) {
       const skuList = catalog.map((p) => p.sku).join(', ');
-      return {
-        answer: `Specify at least two hardware SKUs or categories to compare from ${storefront.brandName} (${skuList}). Missing specifications (such as certifications, exact surge limits, or unpublished vehicle pinouts) will be flagged for supplier confirmation.`,
-        matchedSkus: compareList.map((p) => p.sku),
+      return buildStructuredResponse({
+        sections: [
+          {
+            title: 'Direct catalogue matches',
+            items:
+              compareList.length > 0
+                ? compareList.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+                : [`Specify at least two SKUs from ${storefront.brandName} (${skuList}) to compare.`],
+          },
+          {
+            title: 'Supplier confirmation needed',
+            items: [
+              'Provide two or more SKUs or product categories; missing certifications, surge limits, and pinouts require supplier confirmation.',
+            ],
+            tone: 'warning',
+          },
+        ],
+        citedSkus: compareList.map((p) => p.sku),
         isFitmentResponse: false,
-      };
+      });
     }
 
-    const comparisonBlocks = compareList.map((p) => formatProductDetailLine(p));
-    return {
-      answer: `Product Comparison (Demonstration Sample Data):\n\n${comparisonBlocks.join(
-        '\n\n'
-      )}\n\nNote on missing data: Regulatory certifications, OEM authorizations, stock lead times, and vehicle-specific pinout diagrams are not published in this demo and require supplier confirmation at RFQ.\n\nSource: ${compareList
-        .map((p) => p.sku)
-        .join(', ')}`,
-      matchedSkus: compareList.map((p) => p.sku),
+    const fitmentInfo = buildFitmentNoteForProducts(query, compareList, storefrontId);
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items: compareList.map((p) => `${p.sku} — ${p.name} (${p.category})`),
+        },
+        {
+          title: 'Power/interface evidence',
+          items: compareList.map(formatPowerInterfaceBullet),
+        },
+        {
+          title: 'Fitment status',
+          items: fitmentInfo.items,
+          tone: fitmentInfo.isWarning ? 'warning' : 'default',
+        },
+        {
+          title: 'Pricing shown',
+          items: compareList.map(formatPricingBullet),
+        },
+        {
+          title: 'Supplier confirmation needed',
+          items: [
+            ...compareList.map((p) => {
+              const meta = getNormalizedProductMetadata(p);
+              return `${p.sku}: ${meta.installationRequirements}`;
+            }),
+            'Regulatory certifications, OEM authorizations, stock lead times, and vehicle-specific pinouts require supplier confirmation at RFQ.',
+          ],
+          tone: 'warning',
+        },
+      ],
+      citedSkus: compareList.map((p) => p.sku),
       isFitmentResponse: false,
-    };
+    });
   }
 
-  // 7. Other missing metadata queries (stock, OEM manufacturer, wiring diagrams, environmental limits)
-  const matches = findMatchingProducts(query, catalog);
+  // 7. Missing metadata queries (stock, OEM manufacturer, wiring diagrams, environmental limits, dimensions, weight, warranty)
+  const { directMatches, related24vProducts } = findMatchingProducts(query, catalog);
   if (OTHER_UNAVAILABLE_META_PATTERN.test(query)) {
-    const citedNote =
-      matches.length > 0
-        ? `\n\nPublished demonstration record (${matches[0].sku}):\n${formatProductDetailLine(matches[0])}`
-        : '';
-    return {
-      answer: `Information unavailable in demonstration catalogue: live stock availability, authorized OEM manufacturer details, lead times, environmental/dimension sheets, and vehicle-specific wiring pinout diagrams are not published in this demonstration environment. Submit an RFQ to request verified documentation from a supplier.${citedNote}`,
-      matchedSkus: matches.slice(0, 1).map((p) => p.sku),
+    const targetList = directMatches.slice(0, 2);
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items:
+            targetList.length > 0
+              ? targetList.map((p) => `${p.sku} — ${p.name} (${p.category})`)
+              : [`Requested specification is not published in the ${storefront.brandName} demonstration catalogue.`],
+        },
+        {
+          title: 'Power/interface evidence',
+          items:
+            targetList.length > 0
+              ? targetList.map(formatPowerInterfaceBullet)
+              : ['Only nominal power, interface, and ingress ratings are published in sample records.'],
+        },
+        {
+          title: 'Fitment status',
+          items:
+            targetList.length > 0
+              ? buildFitmentNoteForProducts(query, targetList, storefrontId).items
+              : ['Submit exact vehicle details at RFQ for fitment review.'],
+          tone: 'warning',
+        },
+        {
+          title: 'Pricing shown',
+          items:
+            targetList.length > 0
+              ? targetList.map(formatPricingBullet)
+              : ['Select a SKU in the hardware catalogue to view sample CAD pricing tiers.'],
+        },
+        {
+          title: 'Supplier confirmation needed',
+          items: [
+            'Unavailable in demonstration catalogue: live stock/lead times, authorized OEM manufacturer details, operating temperature range, physical dimensions/weight, warranty terms, and vehicle-specific wiring pinout diagrams.',
+          ],
+          tone: 'warning',
+        },
+      ],
+      citedSkus: targetList.map((p) => p.sku),
       isFitmentResponse: false,
-    };
+    });
   }
 
   // 8. Installation requirements queries
-  if (INSTALLATION_QUERY_PATTERN.test(query) && matches.length > 0) {
-    const installBlocks = matches.slice(0, 3).map((p) => {
-      const meta = getNormalizedProductMetadata(p);
-      return `${p.sku} (${p.name}): ${meta.installationRequirements} | Accessories: ${meta.accessoryRequirements.note}`;
+  if (INSTALLATION_QUERY_PATTERN.test(query) && directMatches.length > 0) {
+    const targetList = directMatches.slice(0, 3);
+    return buildStructuredResponse({
+      sections: [
+        {
+          title: 'Direct catalogue matches',
+          items: targetList.map((p) => `${p.sku} — ${p.name} (${p.category})`),
+        },
+        {
+          title: 'Power/interface evidence',
+          items: targetList.map((p) => {
+            const meta = getNormalizedProductMetadata(p);
+            return `${formatPowerInterfaceBullet(p)} · ${meta.accessoryRequirements.note}`;
+          }),
+        },
+        {
+          title: 'Fitment status',
+          items: buildFitmentNoteForProducts(query, targetList, storefrontId).items,
+          tone: 'warning',
+        },
+        {
+          title: 'Pricing shown',
+          items: targetList.map(formatPricingBullet),
+        },
+        {
+          title: 'Supplier confirmation needed',
+          items: [
+            ...targetList.map(
+              (p) => `${p.sku}: ${getNormalizedProductMetadata(p).installationRequirements}`
+            ),
+            'Step-by-step wiring diagrams and chassis-specific connector pinouts require supplier confirmation.',
+          ],
+          tone: 'warning',
+        },
+      ],
+      citedSkus: targetList.map((p) => p.sku),
+      isFitmentResponse: false,
     });
-    return {
-      answer: `Installation Requirements (Sample Demonstration Data):\n${installBlocks.join(
-        '\n'
-      )}\n\nNote: Step-by-step wiring diagrams and chassis-specific connector pinouts are not published here and require supplier confirmation.\n\nSource: ${matches
-        .slice(0, 3)
-        .map((p) => p.sku)
-        .join(', ')}`,
-      matchedSkus: matches.slice(0, 3).map((p) => p.sku),
-      isFitmentResponse: false,
-    };
   }
 
-  // 9. Standard catalogue specification lookup
-  if (matches.length === 0) {
+  // 9. Standard catalogue specification lookup (including filtered product-type queries such as dashcams)
+  if (directMatches.length === 0) {
     const skuList = catalog.map((p) => p.sku).join(', ');
-    return {
-      answer: `No matching hardware was found in the published ${storefront.brandName} demonstration catalogue. Ask about ${skuList}, or query by power input, interface, enclosure rating, product comparison, or vehicle fitment. For unlisted specifications, submit an RFQ for supplier confirmation.`,
-      matchedSkus: [],
+    const sections: SpecAssistSectionBlock[] = [
+      {
+        title: 'Direct catalogue matches',
+        items: [`No matching hardware found in the ${storefront.brandName} demonstration catalogue.`],
+      },
+    ];
+    if (related24vProducts.length > 0) {
+      sections.push({
+        title: 'Related 24V products',
+        items: related24vProducts.map(
+          (p) =>
+            `${p.sku} — ${p.name} (${p.specs.power} · ${p.specs.interface}; ${formatProductTypeMismatchNote(p)})`
+        ),
+        tone: 'muted',
+      });
+    }
+    sections.push({
+      title: 'Supplier confirmation needed',
+      items: [
+        `Ask about published SKUs (${skuList}) or submit an RFQ for uncatalogued hardware requirements.`,
+      ],
+      tone: 'warning',
+    });
+
+    return buildStructuredResponse({
+      sections,
+      citedSkus: related24vProducts.map((p) => p.sku),
       isFitmentResponse: false,
-    };
+    });
   }
 
-  const topMatches = matches.slice(0, 3);
-  const lines = topMatches.map((p) => {
-    const meta = getNormalizedProductMetadata(p);
-    const tier1 = getTier1Price(p);
-    const tier2 = p.tiers[1];
-    const tier2Text =
-      tier2 && tier2.unitPrice !== null ? ` | ${tier2.label}: ${formatCad(tier2.unitPrice)}` : '';
-    const accessoryText = meta.accessoryRequirements.recommendedSku
-      ? ` | Optional accessory: ${meta.accessoryRequirements.recommendedSku}`
-      : ' | Accessories: none listed in demo';
-    return `${p.name} (${p.category}): Power ${p.specs.power} | Interface ${p.specs.interface} | Rating ${p.specs.ipRating}${accessoryText} | Sample From ${formatCad(tier1)} / ${p.unitLabel}${tier2Text}\n  Install note: ${meta.installationRequirements}`;
-  });
+  const topMatches = directMatches.slice(0, 3);
+  const asks24v = /\b24v\b/i.test(query);
+  const asksClass8 = CLASS_8_QUERY_PATTERN.test(query);
+  const fitmentInfo = buildFitmentNoteForProducts(query, topMatches, storefrontId);
 
-  const citation = `Source: ${topMatches
-    .map((p) => p.sku)
-    .join(', ')} (demonstration sample data — supplier confirmation required for certifications & vehicle-specific pinouts)`;
+  const powerItems = topMatches.map(formatPowerInterfaceBullet);
+  if (asks24v || asksClass8) {
+    powerItems.push(
+      'Note: Nominal 12V/24V (or DC range) power compatibility indicates electrical supply rating only and does not by itself prove Class 8 truck or chassis fitment.'
+    );
+  }
 
-  return {
-    answer: `${lines.join('\n')}\n\n${citation}`,
-    matchedSkus: topMatches.map((p) => p.sku),
+  const sections: SpecAssistSectionBlock[] = [
+    {
+      title: 'Direct catalogue matches',
+      items: topMatches.map((p) => `${p.sku} — ${p.name} (${p.category})`),
+    },
+  ];
+
+  if (related24vProducts.length > 0) {
+    sections.push({
+      title: 'Related 24V products',
+      items: related24vProducts.map(
+        (p) =>
+          `${p.sku} — ${p.name} (${p.specs.power} · ${p.specs.interface}; ${formatProductTypeMismatchNote(p)})`
+      ),
+      tone: 'muted',
+    });
+  }
+
+  sections.push(
+    {
+      title: 'Power/interface evidence',
+      items: powerItems,
+    },
+    {
+      title: 'Fitment status',
+      items: fitmentInfo.items,
+      tone: fitmentInfo.isWarning ? 'warning' : 'default',
+    },
+    {
+      title: 'Pricing shown',
+      items: topMatches.map(formatPricingBullet),
+    },
+    {
+      title: 'Supplier confirmation needed',
+      items: [
+        ...topMatches.map((p) => {
+          const meta = getNormalizedProductMetadata(p);
+          const acc = meta.accessoryRequirements.recommendedSku
+            ? `Optional accessory ${meta.accessoryRequirements.recommendedSku} pinout`
+            : 'No sub-harness listed';
+          return `${p.sku}: ${acc}; ${meta.installationRequirements}`;
+        }),
+        'Certifications, operating temperature, weight/dimensions, warranty, and stock/lead times are not published in demo records and require supplier confirmation at RFQ.',
+      ],
+      tone: 'warning',
+    }
+  );
+
+  const allCitedSkus = Array.from(
+    new Set([
+      ...topMatches.map((p) => p.sku),
+      ...related24vProducts.map((p) => p.sku),
+    ])
+  );
+
+  return buildStructuredResponse({
+    sections,
+    citedSkus: allCitedSkus,
     isFitmentResponse: false,
-  };
+  });
 }

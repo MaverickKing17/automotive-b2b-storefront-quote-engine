@@ -219,7 +219,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                           borderColor: theme.border,
                         }
                   }
-                  className="rounded-xs border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="rounded-xs border px-3.5 py-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {cat}
                 </button>
@@ -450,7 +450,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                           backgroundColor: theme.ctaBg,
                           color: theme.ctaText,
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 min-h-[36px] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <Plus className="w-4 h-4" aria-hidden="true" />
                         <span>{isAstrateq ? 'Request a Quote' : 'Add to quote'}</span>
@@ -460,7 +460,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                         type="button"
                         onClick={() => onViewSpecs(product)}
                         style={{ color: theme.textSecondary }}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 py-1.5 text-xs font-medium hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
                       >
                         <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>View specs &amp; tiers</span>

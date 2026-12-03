@@ -195,7 +195,7 @@ export const CategoryShowcase: React.FC<CategoryShowcaseProps> = ({
             type="button"
             onClick={() => handlePick('All Hardware')}
             style={{ color: linkAccent }}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 py-1.5 text-xs font-semibold hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
           >
             <span>{storefront.categoryViewAllLabel}</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />

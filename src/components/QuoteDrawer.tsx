@@ -1033,7 +1033,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               className="border p-4 space-y-3"
                             >
                               <div className="flex items-start justify-between gap-3">
-                                <div>
+                                <div className="min-w-0">
                                   <div
                                     style={{ color: infoColor }}
                                     className="text-xs font-mono-tech"
@@ -1254,7 +1254,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                   color: theme.accentPrimary,
                                 }
                           }
-                          className="inline-flex items-center gap-1 rounded-xs border px-3 py-1.5 text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default whitespace-nowrap shrink-0"
+                          className="inline-flex items-center justify-center self-start sm:self-center gap-1 rounded-xs border px-3 py-2 min-h-[36px] text-xs font-semibold cursor-pointer disabled:opacity-50 disabled:cursor-default whitespace-nowrap shrink-0"
                         >
                           {addonInQuote ? (
                             <Check className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1302,7 +1302,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                   color: theme.accentPrimary,
                                 }
                         }
-                        className="inline-flex items-center gap-1 rounded-xs border px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
+                        className="inline-flex items-center justify-center self-start sm:self-center gap-1 rounded-xs border px-3 py-2 min-h-[36px] text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0"
                       >
                         {installationRequested ? (
                           <>
@@ -1440,7 +1440,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               type="submit"
                               disabled={!manualYear || !manualMake || !manualModel || !manualClass}
                               style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                              className="rounded-xs px-4 py-2 text-xs font-semibold disabled:opacity-40 cursor-pointer ml-auto"
+                              className="rounded-xs px-4 py-2 min-h-[36px] text-xs font-semibold disabled:opacity-40 cursor-pointer ml-auto"
                             >
                               Add vehicle group
                             </button>
@@ -2237,7 +2237,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               style={{ borderColor: theme.border }}
                               className="py-2.5 flex items-start justify-between gap-4 text-xs"
                             >
-                              <div>
+                              <div className="min-w-0">
                                 <div className="font-semibold">
                                   {product.sku} · {product.name}
                                 </div>
@@ -2316,7 +2316,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               }}
                               className="border p-3 text-xs space-y-1.5"
                             >
-                              <div className="flex items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
                                 <span className="font-semibold">
                                   {group.year} {group.make} {group.model} ({group.vehicleClass})
                                   {group.groupLabel?.trim() ? ` — ${group.groupLabel.trim()}` : ''}
@@ -2593,7 +2593,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   type="button"
                   onClick={onClose}
                   style={{ color: theme.textSecondary }}
-                  className="py-1.5 text-xs font-medium cursor-pointer"
+                  className="py-2 min-h-[36px] text-xs font-medium cursor-pointer"
                 >
                   Continue browsing
                 </button>
@@ -2602,7 +2602,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   onClick={handleStep1Continue}
                   data-testid="step1-continue-btn"
                   style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                  className="inline-flex items-center gap-2 rounded-xs px-5 py-2.5 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 rounded-xs px-5 py-2.5 min-h-[40px] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
                 >
                   <span>Continue to Contact</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -2616,7 +2616,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   type="button"
                   onClick={() => onSetStep(1)}
                   style={{ color: theme.textSecondary }}
-                  className="inline-flex items-center gap-1.5 py-1.5 text-xs font-medium cursor-pointer"
+                  className="inline-flex items-center gap-1.5 py-2 min-h-[36px] text-xs font-medium cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>Back to Deployment</span>
@@ -2626,7 +2626,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   form="step-2-contact-form"
                   data-testid="step2-continue-btn"
                   style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                  className="inline-flex items-center gap-2 rounded-xs px-5 py-2.5 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 rounded-xs px-5 py-2.5 min-h-[40px] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
                 >
                   <span>Review RFQ</span>
                   <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -2641,7 +2641,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   onClick={() => onSetStep(2)}
                   disabled={isSubmitting}
                   style={{ color: theme.textSecondary }}
-                  className="inline-flex items-center gap-1.5 py-1.5 text-xs font-medium cursor-pointer disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 py-2 min-h-[36px] text-xs font-medium cursor-pointer disabled:opacity-40"
                 >
                   <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                   <span>Edit Contact</span>
@@ -2653,7 +2653,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   aria-busy={isSubmitting}
                   data-testid="submit-rfq-btn"
                   style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                  className="inline-flex items-center gap-2 rounded-xs px-6 py-2.5 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-2 rounded-xs px-6 py-2.5 min-h-[40px] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
                 >
                   <span>{isSubmitting ? 'Submitting...' : 'Submit Quotation Request'}</span>
                 </button>

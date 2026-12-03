@@ -121,7 +121,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   type="button"
                   onClick={() => onOpenPolicy(policy)}
                   style={{ color: infoColor }}
-                  className="inline-flex items-center gap-1 py-1 text-xs font-medium hover:underline underline-offset-4 cursor-pointer"
+                  className="inline-flex items-center gap-1 py-1.5 text-xs font-medium hover:underline underline-offset-4 cursor-pointer"
                 >
                   <span>Read policy</span>
                   <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
