@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, FileText, CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
+import { Plus, FileText, CheckCircle2, AlertTriangle, XCircle, Info } from 'lucide-react';
 import {
   clientConfig,
   evaluateVehicleFitment,
@@ -31,45 +31,66 @@ interface HardwareCatalogProps {
   onViewSpecs: (product: CatalogProduct) => void;
 }
 
+type CardFitmentTone = 'neutral' | 'verified' | 'warning' | 'not-compatible';
+
 function getCardCompatibilityState(
   product: CatalogProduct,
   vehicleGroups: VehicleGroup[]
-): { status: FitmentStatus; label: string } {
+): { tone: CardFitmentTone; status: FitmentStatus; label: string } {
   if (product.category === 'EV Power & Diagnostics') {
     if (vehicleGroups.length > 0) {
       return {
+        tone: 'not-compatible',
         status: 'not-compatible',
         label: 'Not compatible on-vehicle (depot unit)',
       };
     }
     return {
+      tone: 'neutral',
       status: 'requires-verification',
-      label: 'Requires confirmation (depot site / OCPP)',
+      label: 'Stationary depot unit — OCPP site check',
     };
   }
   if (vehicleGroups.length === 0) {
     return {
+      tone: 'neutral',
       status: 'requires-verification',
-      label: 'Requires confirmation — select vehicle',
+      label: 'Select vehicle to check fitment',
     };
   }
   const evals = vehicleGroups.map((g) => evaluateVehicleFitment(g, g.powerSource, product.sku));
   if (evals.some((e) => e.status === 'not-compatible')) {
     return {
+      tone: 'not-compatible',
       status: 'not-compatible',
       label: 'Not compatible with attached vehicle',
     };
   }
   if (evals.every((e) => e.status === 'verified')) {
     return {
+      tone: 'verified',
       status: 'verified',
       label: `Verified (${vehicleGroups.length} ${vehicleGroups.length === 1 ? 'group' : 'groups'})`,
     };
   }
   return {
+    tone: 'warning',
     status: 'requires-verification',
-    label: 'Requires confirmation for attached fleet',
+    label: 'Requires confirmation for attached vehicle',
   };
+}
+
+function getProductTypeClarification(product: CatalogProduct): string | null {
+  if (product.sku === 'AST-640') {
+    return 'Wiring harness bundle (accessory interconnect — not an ADAS sensor)';
+  }
+  if (product.sku === 'AST-537') {
+    return 'In-cab driver-fatigue sensor (sensor module — not a dashcam)';
+  }
+  if (product.sku === 'AST-422') {
+    return 'Stationary depot charger controller (not on-vehicle)';
+  }
+  return null;
 }
 
 const ProductCardMedia: React.FC<{
@@ -183,7 +204,14 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
               {catalogSubtitle ?? clientConfig.catalogHeaderLine}
             </p>
           </div>
-          <span style={{ color: theme.textMuted }} className="text-xs font-mono-tech">
+          <span
+            style={{
+              backgroundColor: theme.badgeWarnBg,
+              borderColor: theme.badgeWarnBorder,
+              color: theme.badgeWarnText,
+            }}
+            className="border px-3 py-1.5 text-xs font-mono-tech break-words"
+          >
             {demoNote}
           </span>
         </div>
@@ -276,6 +304,8 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
             {filteredProducts.map((product) => {
               const tier1Price = getTier1Price(product);
               const qtyInQuote = getQtyInQuote(product.sku);
+              const meta = getNormalizedProductMetadata(product);
+              const typeClarification = isAstrateq ? getProductTypeClarification(product) : null;
               const compat = isAstrateq
                 ? getCardCompatibilityState(product, vehicleGroups)
                 : null;
@@ -288,156 +318,176 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                     backgroundColor: theme.bgSurface,
                     borderColor: theme.border,
                   }}
-                  className="group flex flex-col rounded-xl overflow-hidden border transition-all hover:border-[#22D3EE]/40 hover:shadow-lg"
+                  className="group min-w-0 flex flex-col rounded-xl overflow-hidden border transition-all hover:border-[#22D3EE]/40 hover:shadow-lg"
                 >
                   <ProductCardMedia product={product} theme={theme} />
 
-                  <div className="flex flex-col flex-1 p-5">
-                    <div className="flex items-center justify-between gap-2 text-xs font-mono-tech">
+                  <div className="flex flex-col flex-1 p-5 min-w-0">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-mono-tech">
                       <span
                         style={{ color: theme.isLight ? theme.accentPrimary : theme.accentInfo }}
                         className="font-semibold"
                       >
                         {product.sku}
                       </span>
-                      <span style={{ color: theme.textMuted }}>{product.category}</span>
+                      <span style={{ color: theme.textMuted }} className="break-words">
+                        {product.category}
+                      </span>
                     </div>
 
                     <h3
                       style={{ color: theme.textPrimary }}
-                      className="mt-2 font-display text-lg font-semibold leading-snug"
+                      className="mt-2 font-display text-lg font-semibold leading-snug break-words"
                     >
                       {product.name}
                     </h3>
 
+                    {typeClarification && (
+                      <p
+                        style={{
+                          color: theme.accentInfo,
+                          borderColor: theme.border,
+                          backgroundColor: theme.bgElevated,
+                        }}
+                        className="mt-2 border-l-2 px-2.5 py-1 text-[11px] font-mono-tech leading-snug break-words"
+                      >
+                        Type: {typeClarification}
+                      </p>
+                    )}
+
                     <p
                       style={{ color: theme.textSecondary }}
-                      className="mt-2 text-sm leading-relaxed"
+                      className="mt-2 text-sm leading-relaxed break-words"
                     >
                       {product.description}
                     </p>
 
-                    {/* Spec Cells (Power / Interface / IP rating) */}
-                    <div
+                    {/* Spec Rows (Power / Interface / IP rating — unwrapped for full legibility) */}
+                    <dl
                       style={{ borderColor: theme.border }}
-                      className="mt-4 grid grid-cols-3 gap-2 border-y py-3 text-[11px] font-mono-tech"
+                      className="mt-4 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-y py-3 text-[11px] font-mono-tech"
                     >
-                      <div className="min-w-0">
-                        <div style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }} className="uppercase">
-                          Power
-                        </div>
-                        <div
-                          style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
-                          className="mt-0.5 truncate"
-                          title={product.specs.power}
-                        >
-                          {product.specs.power}
-                        </div>
-                      </div>
-                      <div className="min-w-0">
-                        <div style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }} className="uppercase">
-                          Interface
-                        </div>
-                        <div
-                          style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
-                          className="mt-0.5 truncate"
-                          title={product.specs.interface}
-                        >
-                          {product.specs.interface}
-                        </div>
-                      </div>
-                      <div className="min-w-0">
-                        <div style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }} className="uppercase">
-                          Rating
-                        </div>
-                        <div
-                          style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
-                          className="mt-0.5 truncate"
-                          title={product.specs.ipRating}
-                        >
-                          {product.specs.ipRating}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Astrateq Procurement Info (Compatibility, Harness, Install) */}
-                    {isAstrateq && compat && (
-                      <div
-                        style={{ borderColor: theme.border }}
-                        className="mt-3 pt-3 border-t space-y-1.5 text-[11px] font-mono-tech"
+                      <dt
+                        style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
+                        className="uppercase"
                       >
-                        <div className="flex items-start justify-between gap-2">
-                          <span style={{ color: '#A8B3BF' }} className="uppercase shrink-0">
-                            Fitment
-                          </span>
-                          <span
-                            style={{
-                              color:
-                                compat.status === 'verified'
-                                  ? theme.badgeVerifiedText
-                                  : compat.status === 'not-compatible'
-                                    ? '#F87171'
-                                    : theme.badgeWarnText,
-                            }}
-                            className="inline-flex items-center gap-1 font-semibold text-right min-w-0"
-                          >
-                            {compat.status === 'verified' ? (
-                              <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            ) : compat.status === 'not-compatible' ? (
-                              <XCircle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            ) : (
-                              <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
-                            )}
-                            <span>{compat.label}</span>
-                          </span>
-                        </div>
-                        <div className="flex items-start justify-between gap-2">
-                          <span style={{ color: '#A8B3BF' }} className="uppercase shrink-0">
-                            Accessory
-                          </span>
-                          <span style={{ color: '#D6DDE5' }} className="text-right min-w-0">
-                            {product.recommendedHarnessSku
-                              ? `${product.recommendedHarnessSku} harness (optional)`
-                              : getNormalizedProductMetadata(product).accessoryRequirements.required
+                        Power
+                      </dt>
+                      <dd
+                        style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
+                        className="min-w-0 break-words leading-snug"
+                      >
+                        {product.specs.power}
+                      </dd>
+
+                      <dt
+                        style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
+                        className="uppercase"
+                      >
+                        Interface
+                      </dt>
+                      <dd
+                        style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
+                        className="min-w-0 break-words leading-snug"
+                      >
+                        {product.specs.interface}
+                      </dd>
+
+                      <dt
+                        style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
+                        className="uppercase"
+                      >
+                        Rating
+                      </dt>
+                      <dd
+                        style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
+                        className="min-w-0 break-words leading-snug"
+                      >
+                        {product.specs.ipRating}
+                      </dd>
+                    </dl>
+
+                    {/* Astrateq Procurement Info (Fitment, Accessory, Supplier) */}
+                    {isAstrateq && compat && (
+                      <dl
+                        className="mt-3 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[11px] font-mono-tech"
+                      >
+                        <dt style={{ color: '#A8B3BF' }} className="uppercase">
+                          Fitment
+                        </dt>
+                        <dd
+                          data-testid={`card-fitment-${product.sku}`}
+                          data-fitment-tone={compat.tone}
+                          style={{
+                            color:
+                              compat.tone === 'verified'
+                                ? theme.badgeVerifiedText
+                                : compat.tone === 'not-compatible'
+                                  ? '#F87171'
+                                  : compat.tone === 'warning'
+                                    ? theme.badgeWarnText
+                                    : '#CBD5E1',
+                          }}
+                          className="min-w-0 inline-flex items-start gap-1.5 font-semibold break-words leading-snug"
+                        >
+                          {compat.tone === 'verified' ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                          ) : compat.tone === 'not-compatible' ? (
+                            <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                          ) : compat.tone === 'warning' ? (
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                          ) : (
+                            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#94A3B8]" aria-hidden="true" />
+                          )}
+                          <span>{compat.label}</span>
+                        </dd>
+
+                        <dt style={{ color: '#A8B3BF' }} className="uppercase">
+                          Accessory
+                        </dt>
+                        <dd style={{ color: '#D6DDE5' }} className="min-w-0 break-words leading-snug">
+                          {product.recommendedHarnessSku
+                            ? `${product.recommendedHarnessSku} harness (optional)`
+                            : meta.compatibilityProfile.deploymentEnvironment === 'accessory-harness'
+                              ? 'Accessory harness bundle (no sub-harness)'
+                              : meta.accessoryRequirements.required
                                 ? 'Required (supplier check)'
                                 : 'None listed in demo'}
-                          </span>
-                        </div>
-                        <div className="flex items-start justify-between gap-2">
-                          <span style={{ color: '#A8B3BF' }} className="uppercase shrink-0">
-                            Supplier
-                          </span>
-                          <span style={{ color: '#D6DDE5' }} className="truncate min-w-0">
-                            Demo sample (pending)
-                          </span>
-                        </div>
-                      </div>
+                        </dd>
+
+                        <dt style={{ color: '#A8B3BF' }} className="uppercase">
+                          Supplier
+                        </dt>
+                        <dd style={{ color: '#A8B3BF' }} className="min-w-0 break-words leading-snug">
+                          Demo sample — supplier config pending.
+                        </dd>
+                      </dl>
                     )}
 
                     {/* Pricing from Tier 1 */}
-                    <div className="mt-4 flex items-baseline justify-between gap-2">
-                      <div>
+                    <div className="mt-4 space-y-1">
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <div
                           style={{ color: theme.textPrimary }}
                           className="font-mono-tech text-base font-semibold"
                         >
                           From {formatCad(tier1Price)} / {product.unitLabel}
                         </div>
-                        <div
-                          style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
-                          className="text-xs mt-0.5"
-                        >
-                          Volume tiers available (sample data)
-                        </div>
+                        {qtyInQuote > 0 && (
+                          <span
+                            style={{ color: theme.isLight ? theme.accentPrimary : theme.accentInfo }}
+                            className="text-xs font-mono-tech font-semibold"
+                          >
+                            In quote: {qtyInQuote}
+                          </span>
+                        )}
                       </div>
-                      {qtyInQuote > 0 && (
-                        <span
-                          style={{ color: theme.isLight ? theme.accentPrimary : theme.accentInfo }}
-                          className="text-xs font-mono-tech font-semibold"
-                        >
-                          In quote: {qtyInQuote}
-                        </span>
-                      )}
+                      <div
+                        style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
+                        className="text-[11px] leading-snug break-words"
+                      >
+                        Sample tier pricing only — final pricing, availability &amp; compatibility require supplier confirmation.
+                      </div>
                     </div>
 
                     {/* Actions */}
@@ -460,7 +510,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                         type="button"
                         onClick={() => onViewSpecs(product)}
                         style={{ color: theme.textSecondary }}
-                        className="inline-flex items-center gap-1.5 py-1.5 text-xs font-medium hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 py-2 min-h-[36px] text-xs font-medium hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
                       >
                         <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>View specs &amp; tiers</span>
