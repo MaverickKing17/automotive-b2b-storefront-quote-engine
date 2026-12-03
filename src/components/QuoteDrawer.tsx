@@ -29,6 +29,7 @@ import {
   type StorefrontId,
   type StorefrontTheme,
 } from '../data/storefronts';
+import { checkSupplierConfigurationCompleteness } from '../data/supplierConfig';
 import type {
   ContactDetails,
   DeploymentAnswers,
@@ -951,7 +952,11 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         className="w-3.5 h-3.5"
                         aria-hidden="true"
                       />
-                      <span>Buyer Policies (Demo Placeholders)</span>
+                      <span>
+                        {checkSupplierConfigurationCompleteness(storefront.supplierConfig).isPilotReady
+                          ? 'Buyer Policies'
+                          : 'Buyer Policies (Demo Placeholders)'}
+                      </span>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
                       {storefront.policies.map((pol) => (
@@ -2551,7 +2556,11 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                       className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
                     >
                       <ShieldCheck style={{ color: infoColor }} className="w-3.5 h-3.5" aria-hidden="true" />
-                      <span>Buyer Policies (Demo Placeholders)</span>
+                      <span>
+                        {checkSupplierConfigurationCompleteness(storefront.supplierConfig).isPilotReady
+                          ? 'Buyer Policies'
+                          : 'Buyer Policies (Demo Placeholders)'}
+                      </span>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
                       {storefront.policies.map((pol) => (

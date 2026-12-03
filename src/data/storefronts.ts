@@ -1,4 +1,9 @@
 import { clientConfig, type CatalogProduct, type PolicyItem } from './clientConfig';
+import {
+  checkSupplierConfigurationCompleteness,
+  SUPPLIER_CONFIGS,
+  type SupplierConfiguration,
+} from './supplierConfig';
 
 export type StorefrontId = 'astrateq' | 'northlink' | 'voltdepot' | 'truenorth';
 
@@ -113,6 +118,7 @@ export interface StorefrontConfig {
     phone: string;
     regionLabel: string;
   };
+  supplierConfig: SupplierConfiguration;
   theme: StorefrontTheme;
 }
 
@@ -763,65 +769,10 @@ const TRUENORTH_PRODUCTS: CatalogProduct[] = [
   },
 ];
 
-function buildStorefrontPolicies(brandName: string, scopeSummary: string): PolicyItem[] {
-  return [
-    {
-      id: 'shipping',
-      title: 'Shipping Policy',
-      demoTag: 'Sample demo text',
-      summary: `Sample demo text: Commercial dispatch and multi-site freight scheduling for ${brandName} fleet orders.`,
-      fullText: [
-        `Sample demo policy text — Shipping Policy for ${brandName} commercial procurement orders.`,
-        `${scopeSummary} Dispatch timing and pallet consolidation are confirmed on the formal fleet quote.`,
-        'Orders requiring vehicle or site engineering sign-off are scheduled for dispatch once technical specifications are confirmed.',
-      ],
-    },
-    {
-      id: 'returns-rma',
-      title: 'Returns & RMA Policy',
-      demoTag: 'Sample demo text',
-      summary: `Sample demo text: Unopened commercial hardware return intake and structured RMA review for ${brandName}.`,
-      fullText: [
-        `Sample demo policy text — Returns & RMA Policy for ${brandName}.`,
-        'Unopened, uninstalled units in original packaging may be submitted for Return Merchandise Authorization within 30 days of commercial delivery.',
-        'Field-installed assemblies and custom-length wiring kits undergo bench inspection prior to credit or replacement.',
-      ],
-    },
-    {
-      id: 'warranty',
-      title: 'Warranty Policy',
-      demoTag: 'Sample demo text',
-      summary: `Sample demo text: Hardware coverage terms when installed per published electrical and mounting specs.`,
-      fullText: [
-        `Sample demo policy text — Hardware Warranty Policy for ${brandName}.`,
-        'Demonstration hardware entries illustrate coverage against material and workmanship defects under commercial fleet service.',
-        'Coverage terms depend on adhering to published voltage, enclosure, and installation requirements.',
-      ],
-    },
-    {
-      id: 'privacy',
-      title: 'Privacy Policy',
-      demoTag: 'Sample demo text',
-      summary: `Sample demo text: Procurement contact, site, and vehicle data retained strictly for RFQ intake and engineering review.`,
-      fullText: [
-        `Sample demo policy text — Privacy Policy for ${brandName}.`,
-        'Contact details, deployment parameters, and vehicle groups submitted via the Quote Engine are persisted to the RFQ backend strictly for demonstration quotation review.',
-        'No consumer payment details are collected on this B2B quote platform.',
-      ],
-    },
-    {
-      id: 'terms',
-      title: 'Terms & Conditions',
-      demoTag: 'Sample demo text',
-      summary: `Sample demo text: Demonstration CAD pricing tiers, 50+ formal fleet quote terms, and engineering verification.`,
-      fullText: [
-        `Sample demo policy text — Commercial Terms & Conditions for ${brandName}.`,
-        'All published demonstration prices are stated in Canadian Dollars (CAD). Volume allocations of 50+ units are subject to formal fleet quote.',
-        'Catalogue specifications and pricing in this showroom represent sample demonstration data and do not constitute a binding commercial offer or certification.',
-      ],
-    },
-  ];
-}
+const ASTRATEQ_READINESS = checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS.astrateq);
+const NORTHLINK_READINESS = checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS.northlink);
+const VOLTDEPOT_READINESS = checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS.voltdepot);
+const TRUENORTH_READINESS = checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS.truenorth);
 
 export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
   astrateq: {
@@ -916,7 +867,7 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
       },
     ],
     processSteps: clientConfig.processSteps,
-    policies: clientConfig.policies,
+    policies: SUPPLIER_CONFIGS.astrateq.policies,
     specAssistPrompts: [
       'Which dashcams support 24V Class 8 trucks?',
       'Is AST-104 verified for 2025 Rivian EDV 700 Commercial EV?',
@@ -925,10 +876,11 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
     ],
     specAssistPlaceholder: 'Ask about 24V dashcams, J1939 gateways, or vehicle fitment...',
     contactInfo: {
-      email: 'Demo placeholder — supplier contact email pending configuration (RFQs route server-side)',
-      phone: 'Demo placeholder — supplier phone pending configuration',
-      regionLabel: 'Demo Storefront · Supplier address & distribution hub pending configuration',
+      email: ASTRATEQ_READINESS.resolvedDisplay.contactEmailDisplay,
+      phone: ASTRATEQ_READINESS.resolvedDisplay.phoneDisplay,
+      regionLabel: ASTRATEQ_READINESS.resolvedDisplay.addressOrHubDisplay,
     },
+    supplierConfig: SUPPLIER_CONFIGS.astrateq,
     theme: {
       isLight: false,
       bgCanvas: '#090E16',
@@ -1090,10 +1042,7 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
           'Persist your structured telematics deployment, vehicle groups, and procurement contact details directly to the NorthLink RFQ intake API.',
       },
     ],
-    policies: buildStorefrontPolicies(
-      'NorthLink Telematics',
-      'Telematics kits and pre-terminated Y-splitters ship consolidated by terminal location.'
-    ),
+    policies: SUPPLIER_CONFIGS.northlink.policies,
     specAssistPrompts: [
       'Which hardware supports 4G LTE GPS tracking and CAN telemetry?',
       'What cold-chain sensors and trailer beacons are in the catalog?',
@@ -1102,10 +1051,11 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
     ],
     specAssistPlaceholder: 'Ask about NLT-101 GPS trackers, ELD tablets, MIMO antennas, or reefer probes...',
     contactInfo: {
-      email: 'procurement@northlinktelematics.example',
-      phone: '+1 (888) 555-0142',
-      regionLabel: 'Ottawa & Toronto · Corporate Fleet Accounts',
+      email: NORTHLINK_READINESS.resolvedDisplay.contactEmailDisplay,
+      phone: NORTHLINK_READINESS.resolvedDisplay.phoneDisplay,
+      regionLabel: NORTHLINK_READINESS.resolvedDisplay.addressOrHubDisplay,
     },
+    supplierConfig: SUPPLIER_CONFIGS.northlink,
     theme: {
       isLight: true,
       bgCanvas: '#F4F7FA',
@@ -1269,10 +1219,7 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
           'Submit depot infrastructure quantities and electrical constraints to the VoltDepot backend for formal site engineering quotation.',
       },
     ],
-    policies: buildStorefrontPolicies(
-      'VoltDepot Systems',
-      'Pedestals, DC fast cabinets, and load panels ship via LTL liftgate freight coordinated with site readiness.'
-    ),
+    policies: SUPPLIER_CONFIGS.voltdepot.policies,
     specAssistPrompts: [
       'Which chargers require 480V 3-phase service vs 240V AC?',
       'What OCPP 1.6 load management and CT metering kits are available?',
@@ -1281,10 +1228,11 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
     ],
     specAssistPlaceholder: 'Ask about VDS-110 AC pedestals, 120kW DC fast charging, 600V CT kits...',
     contactInfo: {
-      email: 'ev-engineering@voltdepotsystems.example',
-      phone: '+1 (604) 555-0174',
-      regionLabel: 'Vancouver & Mississauga · EV Depot Systems',
+      email: VOLTDEPOT_READINESS.resolvedDisplay.contactEmailDisplay,
+      phone: VOLTDEPOT_READINESS.resolvedDisplay.phoneDisplay,
+      regionLabel: VOLTDEPOT_READINESS.resolvedDisplay.addressOrHubDisplay,
     },
+    supplierConfig: SUPPLIER_CONFIGS.voltdepot,
     theme: {
       isLight: false,
       bgCanvas: '#0B100E',
@@ -1452,10 +1400,7 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
           'Submit your vehicle groups and installation scope to reserve bay engineering review via the TrueNorth RFQ API.',
       },
     ],
-    policies: buildStorefrontPolicies(
-      'TrueNorth Upfitting',
-      'Upfitting kits are staged at regional Canadian bays or palletized for fleet shop delivery.'
-    ),
+    policies: SUPPLIER_CONFIGS.truenorth.policies,
     specAssistPrompts: [
       'What storage shelving and safety partitions are in the catalog?',
       'Which 12V/24V lighting and rear safety kits support utility trucks?',
@@ -1464,10 +1409,11 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
     ],
     specAssistPlaceholder: 'Ask about shelving kits, bulkheads, LED lightbars, ladder racks, or inverters...',
     contactInfo: {
-      email: 'upfitting@truenorthupfitting.example',
-      phone: '+1 (403) 555-0162',
-      regionLabel: 'Toronto · Calgary · Vancouver · Montreal Upfit Hubs',
+      email: TRUENORTH_READINESS.resolvedDisplay.contactEmailDisplay,
+      phone: TRUENORTH_READINESS.resolvedDisplay.phoneDisplay,
+      regionLabel: TRUENORTH_READINESS.resolvedDisplay.addressOrHubDisplay,
     },
+    supplierConfig: SUPPLIER_CONFIGS.truenorth,
     theme: {
       isLight: false,
       bgCanvas: '#131518',

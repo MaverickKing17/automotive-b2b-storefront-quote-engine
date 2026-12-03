@@ -1,5 +1,6 @@
 import React from 'react';
 import { STOREFRONTS, STOREFRONT_ORDER, type StorefrontConfig, type StorefrontId } from '../data/storefronts';
+import { checkSupplierConfigurationCompleteness } from '../data/supplierConfig';
 import { StorefrontLogo } from './BlueprintArtwork';
 
 interface FooterProps {
@@ -14,6 +15,7 @@ export const Footer: React.FC<FooterProps> = ({
   onSelectStorefront,
 }) => {
   const { theme, contactInfo } = storefront;
+  const readiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
   const isAstrateq = storefront.id === 'astrateq';
   const footerBodyColor = isAstrateq ? '#B4BEC9' : theme.textSecondary;
   const footerMutedColor = isAstrateq ? '#B4BEC9' : theme.textMuted;
@@ -41,7 +43,9 @@ export const Footer: React.FC<FooterProps> = ({
                 {contactInfo.regionLabel} · {contactInfo.email} · {contactInfo.phone}
               </div>
               <div style={{ color: footerMutedColor }} className="text-xs mt-0.5">
-                © 2026 {storefront.brandName}. Demo storefront — sample catalog &amp; fitment data.
+                {readiness.isPilotReady
+                  ? `© 2026 ${readiness.resolvedDisplay.legalNameDisplay} — Pilot-ready supplier configuration.`
+                  : `© 2026 ${storefront.brandName}. Demo mode — supplier configuration incomplete (${readiness.missingFields.length} of ${readiness.requiredFieldCount} required fields pending).`}
               </div>
             </div>
           </div>

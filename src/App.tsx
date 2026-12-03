@@ -453,6 +453,7 @@ export default function App() {
           theme={activeStorefront.theme}
           policies={activeStorefront.policies}
           contactInfo={activeStorefront.contactInfo}
+          supplierConfig={activeStorefront.supplierConfig}
           onOpenPolicy={setActivePolicy}
           onOpenDrawer={() => setDrawerOpen(true)}
         />

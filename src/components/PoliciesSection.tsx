@@ -1,7 +1,21 @@
 import React from 'react';
-import { ArrowUpRight, Mail, Phone, Headphones } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Mail,
+  Phone,
+  Headphones,
+  Building2,
+  MapPin,
+  Route,
+  AlertTriangle,
+  CheckCircle2,
+} from 'lucide-react';
 import type { PolicyItem } from '../data/clientConfig';
 import type { StorefrontId, StorefrontTheme } from '../data/storefronts';
+import {
+  checkSupplierConfigurationCompleteness,
+  type SupplierConfiguration,
+} from '../data/supplierConfig';
 
 interface PoliciesSectionProps {
   storefrontId?: StorefrontId;
@@ -12,6 +26,7 @@ interface PoliciesSectionProps {
     phone: string;
     regionLabel: string;
   };
+  supplierConfig?: SupplierConfiguration;
   onOpenPolicy: (policy: PolicyItem) => void;
   onOpenDrawer?: () => void;
 }
@@ -21,12 +36,18 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   theme,
   policies,
   contactInfo,
+  supplierConfig,
   onOpenPolicy,
   onOpenDrawer,
 }) => {
   const isAstrateq = storefrontId === 'astrateq';
   const infoColor = theme.isLight ? theme.accentPrimary : theme.accentInfo;
   const isSixPolicies = policies.length >= 6;
+  const readiness = supplierConfig
+    ? checkSupplierConfigurationCompleteness(supplierConfig)
+    : null;
+  const bodyTextColor = isAstrateq ? '#B4BEC9' : theme.textSecondary;
+  const strongBodyColor = isAstrateq ? '#D6DDE5' : theme.textPrimary;
 
   return (
     <section
@@ -54,9 +75,9 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
             </h2>
           </div>
           <span style={{ color: theme.textMuted }} className="text-xs font-mono-tech">
-            {isAstrateq
-              ? 'Demo policy placeholders — supplier configuration required'
-              : 'Sample demo policy summaries'}
+            {readiness
+              ? readiness.resolvedDisplay.policyStatusLabel
+              : 'Demo policy placeholders — supplier configuration required'}
           </span>
         </div>
 
@@ -88,7 +109,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   {policy.title}
                 </h3>
                 <p
-                  style={{ color: isAstrateq ? '#B4BEC9' : theme.textSecondary }}
+                  style={{ color: bodyTextColor }}
                   className="mt-2.5 text-xs leading-relaxed"
                 >
                   {policy.summary}
@@ -110,49 +131,192 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
           ))}
         </div>
 
-        {isAstrateq && contactInfo && (
+        {(readiness || contactInfo) && (
           <div
             style={{
               backgroundColor: theme.bgSurface,
               borderColor: theme.border,
             }}
-            className="border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+            className="border p-5 space-y-5"
+            data-testid="supplier-readiness-panel"
           >
-            <div className="space-y-1.5">
-              <div
-                style={{ color: infoColor }}
-                className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
-              >
-                <Headphones className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Supplier Contact &amp; Product Support (Demo Configuration)</span>
+            <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
+              <div className="space-y-3 min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <div
+                    style={{ color: infoColor }}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
+                  >
+                    <Headphones className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Supplier Contact, Support &amp; Configuration Status</span>
+                  </div>
+
+                  {readiness && (
+                    <span
+                      data-testid="supplier-status-badge"
+                      style={
+                        readiness.isPilotReady
+                          ? {
+                              backgroundColor: theme.badgeVerifiedBg,
+                              borderColor: theme.badgeVerifiedBorder,
+                              color: theme.badgeVerifiedText,
+                            }
+                          : {
+                              backgroundColor: theme.badgeWarnBg,
+                              borderColor: theme.badgeWarnBorder,
+                              color: theme.badgeWarnText,
+                            }
+                      }
+                      className="inline-flex items-center gap-1.5 border px-2.5 py-0.5 text-[11px] font-mono-tech uppercase tracking-wider"
+                    >
+                      {readiness.isPilotReady ? (
+                        <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      ) : (
+                        <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />
+                      )}
+                      <span>
+                        {readiness.isPilotReady
+                          ? 'Pilot-Ready Supplier Configuration'
+                          : 'Demo Mode — Supplier Configuration Incomplete'}
+                      </span>
+                    </span>
+                  )}
+                </div>
+
+                {readiness ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-xs">
+                    <div style={{ color: strongBodyColor }} className="flex items-start gap-2">
+                      <Building2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <span style={{ color: theme.textMuted }}>Legal / Display Name: </span>
+                        <span className="font-medium break-words">
+                          {readiness.resolvedDisplay.legalNameDisplay} ({readiness.resolvedDisplay.supplierName})
+                        </span>
+                      </div>
+                    </div>
+
+                    <div style={{ color: bodyTextColor }} className="flex items-start gap-2">
+                      <MapPin className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <span style={{ color: theme.textMuted }}>Address / Hub: </span>
+                        <span className="break-words">{readiness.resolvedDisplay.addressOrHubDisplay}</span>
+                      </div>
+                    </div>
+
+                    <div style={{ color: bodyTextColor }} className="flex items-start gap-2">
+                      <Mail className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <span style={{ color: theme.textMuted }}>Contact Email: </span>
+                        <span className="break-words">{readiness.resolvedDisplay.contactEmailDisplay}</span>
+                      </div>
+                    </div>
+
+                    <div style={{ color: bodyTextColor }} className="flex items-start gap-2">
+                      <Phone className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <span style={{ color: theme.textMuted }}>Phone: </span>
+                        <span className="break-words">{readiness.resolvedDisplay.phoneDisplay}</span>
+                      </div>
+                    </div>
+
+                    <div style={{ color: bodyTextColor }} className="flex items-start gap-2 md:col-span-2">
+                      <Route className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <span style={{ color: theme.textMuted }}>RFQ Recipient Routing: </span>
+                        <span className="break-words">{readiness.resolvedDisplay.rfqRoutingDisplay}</span>
+                      </div>
+                    </div>
+
+                    <div style={{ color: bodyTextColor }} className="flex items-start gap-2 md:col-span-2">
+                      <Headphones className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                      <div className="min-w-0">
+                        <span style={{ color: theme.textMuted }}>Support / Escalation: </span>
+                        <span className="break-words">{readiness.resolvedDisplay.supportEscalationDisplay}</span>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  contactInfo && (
+                    <>
+                      <p style={{ color: strongBodyColor }} className="text-sm font-medium">
+                        {contactInfo.regionLabel}
+                      </p>
+                      <div
+                        style={{ color: bodyTextColor }}
+                        className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs"
+                      >
+                        <span className="inline-flex items-center gap-1.5 break-words">
+                          <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{contactInfo.email}</span>
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                          <span>{contactInfo.phone}</span>
+                        </span>
+                      </div>
+                    </>
+                  )
+                )}
               </div>
-              <p style={{ color: '#D6DDE5' }} className="text-sm font-medium">
-                {contactInfo.regionLabel}
-              </p>
-              <div
-                style={{ color: '#B4BEC9' }}
-                className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs"
-              >
-                <span className="inline-flex items-center gap-1.5 break-words">
-                  <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{contactInfo.email}</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  <span>{contactInfo.phone}</span>
-                </span>
-              </div>
+
+              {onOpenDrawer && (
+                <button
+                  type="button"
+                  onClick={onOpenDrawer}
+                  style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
+                  className="rounded-full px-5 py-2.5 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0 self-start lg:self-center"
+                >
+                  Open Fleet Quote Portal
+                </button>
+              )}
             </div>
 
-            {onOpenDrawer && (
-              <button
-                type="button"
-                onClick={onOpenDrawer}
-                style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                className="rounded-full px-5 py-2.5 text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0 self-start lg:self-center"
+            {readiness && !readiness.isComplete && (
+              <div
+                data-testid="supplier-completeness-check"
+                style={{
+                  backgroundColor: theme.bgElevated,
+                  borderColor: theme.border,
+                }}
+                className="border p-4 space-y-2.5"
               >
-                Open Fleet Quote Portal
-              </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    style={{ color: theme.textPrimary }}
+                    className="text-xs font-mono-tech uppercase tracking-wider font-semibold"
+                  >
+                    Configuration Completeness Check ({readiness.configuredFieldCount}/
+                    {readiness.requiredFieldCount} required fields configured)
+                  </span>
+                  <span style={{ color: theme.badgeWarnText }} className="text-[11px] font-mono-tech">
+                    Not pilot-ready — {readiness.missingFields.length} required{' '}
+                    {readiness.missingFields.length === 1 ? 'field' : 'fields'} missing
+                  </span>
+                </div>
+                <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-1.5 text-xs">
+                  {readiness.missingFields.map((field) => (
+                    <li
+                      key={field.key}
+                      style={{ color: bodyTextColor }}
+                      className="flex items-start gap-2"
+                    >
+                      <span
+                        style={{ color: theme.badgeWarnText }}
+                        className="font-mono-tech shrink-0"
+                        aria-hidden="true"
+                      >
+                        [Missing]
+                      </span>
+                      <span className="min-w-0">
+                        <strong style={{ color: strongBodyColor }} className="font-medium">
+                          {field.label}:
+                        </strong>{' '}
+                        {field.reason}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             )}
           </div>
         )}
