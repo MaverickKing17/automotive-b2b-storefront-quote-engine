@@ -105,18 +105,53 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   const legalNameConfigured =
     Boolean(supplierConfig?.supplierLegalName.trim()) &&
     !readiness?.missingFields.some((f) => f.key === 'supplierLegalName');
+  const addressConfigured = !readiness?.missingFields.some(
+    (f) => f.key === 'supplierAddressOrHub'
+  );
+  const emailConfigured = !readiness?.missingFields.some(
+    (f) => f.key === 'supplierContactEmail'
+  );
+  const phoneConfigured = !readiness?.missingFields.some((f) => f.key === 'supplierPhone');
+  const supportConfigured = !readiness?.missingFields.some(
+    (f) => f.key === 'supportEscalationText'
+  );
 
   const legalOrDisplayValue = readiness
     ? legalNameConfigured
       ? `${readiness.resolvedDisplay.legalNameDisplay} (${readiness.resolvedDisplay.supplierName})`
-      : `${readiness.resolvedDisplay.supplierName} — legal entity name pending configuration`
+      : `${readiness.resolvedDisplay.supplierName} — legal entity pending supplier configuration`
     : '';
 
-  const rfqRoutingValue = supplierConfig?.rfqRecipientRoutingConfigured &&
+  const addressValue = readiness
+    ? addressConfigured
+      ? readiness.resolvedDisplay.addressOrHubDisplay
+      : 'Pending supplier address / distribution hub configuration'
+    : '';
+
+  const emailValue = readiness
+    ? emailConfigured
+      ? readiness.resolvedDisplay.contactEmailDisplay
+      : 'Pending supplier email configuration (RFQs route server-side)'
+    : '';
+
+  const phoneValue = readiness
+    ? phoneConfigured
+      ? readiness.resolvedDisplay.phoneDisplay
+      : 'Pending supplier phone configuration'
+    : '';
+
+  const supportValue = readiness
+    ? supportConfigured
+      ? readiness.resolvedDisplay.supportEscalationDisplay
+      : 'Pending supplier support & escalation configuration'
+    : '';
+
+  const rfqRoutingValue =
+    supplierConfig?.rfqRecipientRoutingConfigured &&
     readiness &&
     !readiness.missingFields.some((f) => f.key === 'rfqRecipientRoutingLabel')
-    ? `RFQ routing: configured server-side (${readiness.resolvedDisplay.rfqRoutingDisplay}); recipient address is not exposed in the browser.`
-    : 'RFQ routing: configured server-side; recipient address is not exposed in the browser (supplier destination pending pilot configuration).';
+      ? `Configured server-side (${readiness.resolvedDisplay.rfqRoutingDisplay}); recipient address is not exposed in the browser.`
+      : 'Configured server-side; recipient address is not exposed in the browser (destination pending supplier confirmation).';
 
   const sectionNoticeText = policiesApproved
     ? readiness?.resolvedDisplay.policyStatusLabel ?? 'Supplier-configured commercial policies'
@@ -199,7 +234,9 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   style={{ color: bodyTextColor }}
                   className="mt-2.5 text-xs leading-relaxed break-words"
                 >
-                  {policy.summary}
+                  {policiesApproved
+                    ? policy.summary
+                    : policy.summary.replace(/^Demo placeholder policy text:\s*/i, '')}
                 </p>
               </div>
 
@@ -311,7 +348,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <span>Address / Distribution Hub</span>
                   </dt>
                   <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
-                    {readiness.resolvedDisplay.addressOrHubDisplay}
+                    {addressValue}
                   </dd>
                 </div>
 
@@ -324,7 +361,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <span>Contact Email</span>
                   </dt>
                   <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
-                    {readiness.resolvedDisplay.contactEmailDisplay}
+                    {emailValue}
                   </dd>
                 </div>
 
@@ -337,7 +374,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <span>Support Phone</span>
                   </dt>
                   <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
-                    {readiness.resolvedDisplay.phoneDisplay}
+                    {phoneValue}
                   </dd>
                 </div>
 
@@ -363,7 +400,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <span>Support / Escalation</span>
                   </dt>
                   <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
-                    {readiness.resolvedDisplay.supportEscalationDisplay}
+                    {supportValue}
                   </dd>
                 </div>
               </dl>
