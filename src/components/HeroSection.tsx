@@ -171,7 +171,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   </div>
                 </div>
 
-                <div className="w-full max-w-[340px] lg:shrink-0">
+                <div className="w-full max-w-[540px] lg:max-w-[340px] lg:shrink-0">
                   <FitmentFinder
                     theme={theme}
                     storefrontId={storefront.id}

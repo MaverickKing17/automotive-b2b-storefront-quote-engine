@@ -906,7 +906,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   }`}
                 >
                   <div>{stepLabels[stepNum]}</div>
-                  <div className="truncate text-[10px] opacity-80">{stepTitles[stepNum]}</div>
+                  <div className="text-[10px] leading-tight opacity-80 break-words">
+                    {stepTitles[stepNum]}
+                  </div>
                 </button>
               );
             })}
@@ -1032,24 +1034,24 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                       Submitted Contact Details
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <span style={{ color: theme.textMuted }}>Name: </span>
                         <span>{submittedContact.fullName || contact.fullName}</span>
                       </div>
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <span style={{ color: theme.textMuted }}>Company: </span>
                         <span>{submittedContact.companyName || contact.companyName}</span>
                       </div>
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <span style={{ color: theme.textMuted }}>Email: </span>
                         <span>{submittedContact.workEmail || contact.workEmail}</span>
                       </div>
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <span style={{ color: theme.textMuted }}>Phone: </span>
                         <span>{submittedContact.phone || contact.phone}</span>
                       </div>
                       {(submittedContact.provinceOrRegion || contact.provinceOrRegion) && (
-                        <div className="sm:col-span-2">
+                        <div className="sm:col-span-2 min-w-0 [overflow-wrap:anywhere]">
                           <span style={{ color: theme.textMuted }}>Province / Region: </span>
                           <span>
                             {submittedContact.provinceOrRegion || contact.provinceOrRegion}
@@ -1057,7 +1059,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         </div>
                       )}
                       {(submittedContact.projectNotes || contact.projectNotes) && (
-                        <div className="sm:col-span-2">
+                        <div className="sm:col-span-2 min-w-0 [overflow-wrap:anywhere]">
                           <span style={{ color: theme.textMuted }}>Project notes: </span>
                           <span>{submittedContact.projectNotes || contact.projectNotes}</span>
                         </div>
@@ -1113,7 +1115,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         borderColor: theme.borderStrong,
                         color: theme.textPrimary,
                       }}
-                      className="rounded-xs border px-4 py-2.5 text-xs font-semibold cursor-pointer"
+                      className="rounded-xs border px-4 py-2.5 min-h-[40px] text-xs font-semibold cursor-pointer"
                     >
                       Start a new quote
                     </button>
@@ -1121,7 +1123,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                       type="button"
                       onClick={onClose}
                       style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                      className="rounded-xs px-5 py-2.5 text-xs font-semibold cursor-pointer"
+                      className="rounded-xs px-5 py-2.5 min-h-[40px] text-xs font-semibold cursor-pointer"
                     >
                       Return to showroom
                     </button>
@@ -1135,7 +1137,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
               {currentStep === 1 && (
                 <div className="space-y-8" data-testid="drawer-step-1">
                   <div>
-                    <div className="flex items-center justify-between mb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <h3
                         style={{ color: infoColor }}
                         className="text-xs font-mono-tech uppercase tracking-wider"
@@ -1364,7 +1366,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                     </button>
                                   </div>
 
-                                  <div className="text-right font-mono-tech">
+                                  <div className="text-left sm:text-right font-mono-tech">
                                     {isFormalQuote ? (
                                       <div
                                         style={{ color: theme.badgeWarnText }}
@@ -1582,7 +1584,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
                   {/* Vehicle Groups */}
                   <div>
-                    <div className="flex items-center justify-between gap-3 mb-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                       <h3
                         style={{ color: infoColor }}
                         className="text-xs font-mono-tech uppercase tracking-wider"
@@ -2914,9 +2916,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                             <div
                               key={item.sku}
                               style={{ borderColor: theme.border }}
-                              className="py-2.5 flex items-start justify-between gap-4 text-xs"
+                              className="py-2.5 flex flex-wrap items-start justify-between gap-x-4 gap-y-1 text-xs"
                             >
-                              <div className="min-w-0">
+                              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                                 <div className="font-semibold">
                                   {product.sku} · {product.name}
                                 </div>
@@ -2930,7 +2932,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                     : tier.formalQuoteText}
                                 </div>
                               </div>
-                              <div className="font-mono-tech font-semibold whitespace-nowrap">
+                              <div className="font-mono-tech font-semibold whitespace-nowrap shrink-0">
                                 {total !== null ? formatCad(total) : 'Formal quote'}
                               </div>
                             </div>
@@ -3172,30 +3174,30 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                       (03) Contact Details
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <span style={{ color: theme.textMuted }}>Full name: </span>
                         <span>{contact.fullName}</span>
                       </div>
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <span style={{ color: theme.textMuted }}>Company: </span>
                         <span>{contact.companyName}</span>
                       </div>
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <span style={{ color: theme.textMuted }}>Work email: </span>
                         <span>{contact.workEmail}</span>
                       </div>
-                      <div>
+                      <div className="min-w-0 [overflow-wrap:anywhere]">
                         <span style={{ color: theme.textMuted }}>Phone: </span>
                         <span>{contact.phone}</span>
                       </div>
                       {contact.provinceOrRegion?.trim() && (
-                        <div className="sm:col-span-2">
+                        <div className="sm:col-span-2 min-w-0 [overflow-wrap:anywhere]">
                           <span style={{ color: theme.textMuted }}>Province / Region: </span>
                           <span>{contact.provinceOrRegion.trim()}</span>
                         </div>
                       )}
                       {contact.projectNotes?.trim() && (
-                        <div className="sm:col-span-2">
+                        <div className="sm:col-span-2 min-w-0 [overflow-wrap:anywhere]">
                           <span style={{ color: theme.textMuted }}>Project information: </span>
                           <span>{contact.projectNotes.trim()}</span>
                         </div>

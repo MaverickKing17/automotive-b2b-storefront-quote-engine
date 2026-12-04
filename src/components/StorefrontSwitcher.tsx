@@ -22,11 +22,11 @@ export const StorefrontSwitcher: React.FC<StorefrontSwitcherProps> = ({
       }}
       className="text-[11px] font-mono-tech"
     >
-      <div className="mx-auto max-w-[1360px] px-4 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-2">
+      <div className="mx-auto max-w-[1360px] px-3 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
         <span className="uppercase tracking-wider opacity-85 whitespace-nowrap">
           Storefront Demos:
         </span>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
           {STOREFRONT_ORDER.map((id) => {
             const cfg = STOREFRONTS[id];
             const isSelected = id === activeId;
@@ -55,7 +55,7 @@ export const StorefrontSwitcher: React.FC<StorefrontSwitcherProps> = ({
                         borderColor: activeStore.theme.border,
                       }
                 }
-                className="inline-flex items-center px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full border text-[10.5px] sm:text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
                 {cfg.badgeNumber}. {cfg.shortLabel}
               </a>

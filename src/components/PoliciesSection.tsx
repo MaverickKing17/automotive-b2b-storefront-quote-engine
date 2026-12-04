@@ -354,7 +354,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <Route className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>RFQ Routing Status</span>
                   </dt>
-                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     {rfqRoutingValue}
                   </dd>
                 </div>
@@ -367,7 +367,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>Policy Text Status</span>
                   </dt>
-                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     {policyStatusValue}
                   </dd>
                 </div>
@@ -380,7 +380,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <Tag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>Pricing Posture Status</span>
                   </dt>
-                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     {pricingPostureValue}
                   </dd>
                 </div>
@@ -393,7 +393,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>Compatibility-Data Approver</span>
                   </dt>
-                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     {compatibilityApproverValue}
                   </dd>
                 </div>
@@ -406,7 +406,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <Headphones className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>Support / Escalation</span>
                   </dt>
-                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     {supportValue}
                   </dd>
                 </div>
@@ -419,7 +419,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span>Configuration Mode</span>
                   </dt>
-                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     {configurationModeValue}
                   </dd>
                 </div>
@@ -434,11 +434,11 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     style={{ color: bodyTextColor }}
                     className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs"
                   >
-                    <span className="inline-flex items-center gap-1.5 break-words">
+                    <span className="inline-flex items-center gap-1.5 break-words [overflow-wrap:anywhere]">
                       <Mail className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{contactInfo.email}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1.5 break-words">
+                    <span className="inline-flex items-center gap-1.5 break-words [overflow-wrap:anywhere]">
                       <Phone className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                       <span>{contactInfo.phone}</span>
                     </span>
@@ -457,7 +457,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                 className="border p-4 sm:p-5 space-y-3"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     <span
                       style={{ color: theme.textPrimary }}
                       className="text-xs font-mono-tech uppercase tracking-wider font-semibold"
@@ -466,7 +466,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     </span>
                     <span
                       style={{ color: theme.textMuted }}
-                      className="ml-2 text-[11px] font-mono-tech"
+                      className="text-[11px] font-mono-tech"
                     >
                       ({readiness.configuredFieldCount}/{readiness.requiredFieldCount} required
                       items configured)

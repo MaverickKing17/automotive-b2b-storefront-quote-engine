@@ -65,7 +65,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
     >
       <div className="mx-auto max-w-[1360px] px-4 sm:px-6 py-14">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-5">
+          <div className="min-w-0 lg:col-span-5">
             <p
               style={{ color: infoColor }}
               className="text-xs font-mono-tech uppercase tracking-[0.16em]"
@@ -119,7 +119,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
               backgroundColor: theme.bgSurface,
               borderColor: theme.border,
             }}
-            className="lg:col-span-7 border flex flex-col"
+            className="min-w-0 lg:col-span-7 border flex flex-col"
           >
             <div
               style={{
@@ -155,7 +155,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
                 >
                   <div
                     style={{ color: theme.textSecondary }}
-                    className="text-xs font-mono-tech break-words"
+                    className="text-xs font-mono-tech break-words [overflow-wrap:anywhere]"
                   >
                     QUERY: <span style={{ color: theme.textPrimary }}>{item.question}</span>
                   </div>
@@ -211,7 +211,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
                           </div>
                           <ul
                             style={{ color: theme.textPrimary }}
-                            className="mt-1.5 list-disc pl-4 space-y-1 text-xs leading-relaxed break-words"
+                            className="mt-1.5 list-disc pl-4 space-y-1 text-xs leading-relaxed break-words [overflow-wrap:anywhere]"
                           >
                             {section.items.map((bullet, idx) => (
                               <li key={`${section.title}-${idx}`}>{bullet}</li>
@@ -225,7 +225,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
                         borderColor: theme.border,
                         color: theme.textMuted,
                       }}
-                      className="border-t pt-2 text-[11px] font-mono-tech leading-relaxed break-words"
+                      className="border-t pt-2 text-[11px] font-mono-tech leading-relaxed break-words [overflow-wrap:anywhere]"
                     >
                       {item.response.sourceNote}
                     </div>
@@ -256,7 +256,7 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
                   borderColor: theme.borderStrong,
                   color: theme.textPrimary,
                 }}
-                className="w-full sm:flex-1 h-11 shrink-0 rounded-xs border px-3.5 text-sm"
+                className="min-w-0 w-full sm:flex-1 h-11 rounded-xs border px-3.5 text-sm"
               />
               <button
                 type="submit"
