@@ -10,12 +10,15 @@ import {
   AlertTriangle,
   CheckCircle2,
   CircleAlert,
+  FileText,
+  Tag,
+  ShieldCheck,
+  SlidersHorizontal,
 } from 'lucide-react';
 import type { PolicyItem } from '../data/clientConfig';
 import type { StorefrontId, StorefrontTheme } from '../data/storefronts';
 import {
   checkSupplierConfigurationCompleteness,
-  type MissingSupplierField,
   type SupplierConfiguration,
 } from '../data/supplierConfig';
 
@@ -33,56 +36,6 @@ interface PoliciesSectionProps {
   onOpenDrawer?: () => void;
 }
 
-function getBuyerSafeMissingField(field: MissingSupplierField): {
-  label: string;
-  reason: string;
-} {
-  switch (field.key) {
-    case 'supplierLegalName':
-      return {
-        label: 'Supplier legal entity name',
-        reason: 'Authorized supplier legal business name is not yet configured.',
-      };
-    case 'supplierDisplayName':
-      return {
-        label: 'Supplier display name',
-        reason: 'Storefront supplier display name is not yet configured.',
-      };
-    case 'rfqRecipientRoutingLabel':
-      return {
-        label: 'Server-side RFQ recipient routing',
-        reason:
-          'Confirmed server-side RFQ inbox routing is pending supplier onboarding (recipient address stays hidden from the browser).',
-      };
-    case 'supplierContactEmail':
-      return {
-        label: 'Supplier contact email',
-        reason: 'Verified supplier buyer-support email address is pending configuration.',
-      };
-    case 'supplierPhone':
-      return {
-        label: 'Supplier support phone',
-        reason: 'Verified supplier telephone number is pending configuration.',
-      };
-    case 'supplierAddressOrHub':
-      return {
-        label: 'Supplier address / distribution hub',
-        reason: 'Supplier physical address or regional distribution hub is pending configuration.',
-      };
-    case 'policyText':
-      return {
-        label: 'Supplier-approved policy terms',
-        reason:
-          'Published policy cards currently show sample demo structures and require supplier-approved legal terms.',
-      };
-    case 'supportEscalationText':
-      return {
-        label: 'Support & RMA escalation guidance',
-        reason: 'Supplier technical support hours and RMA escalation instructions are pending configuration.',
-      };
-  }
-}
-
 export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   storefrontId,
   theme,
@@ -98,7 +51,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   const readiness = supplierConfig
     ? checkSupplierConfigurationCompleteness(supplierConfig)
     : null;
-  const policiesApproved = supplierConfig?.policyConfigurationStatus === 'supplier-approved' && (readiness?.isPilotReady || !readiness?.missingFields.some((f) => f.key === 'policyText'));
+  const policiesApproved = Boolean(readiness?.approvalFlags.policiesSupplierApproved);
   const bodyTextColor = isAstrateq ? '#B4BEC9' : theme.textSecondary;
   const strongBodyColor = isAstrateq ? '#D6DDE5' : theme.textPrimary;
 
@@ -146,12 +99,27 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
       : 'Pending supplier support & escalation configuration'
     : '';
 
-  const rfqRoutingValue =
-    supplierConfig?.rfqRecipientRoutingConfigured &&
-    readiness &&
-    !readiness.missingFields.some((f) => f.key === 'rfqRecipientRoutingLabel')
-      ? `Configured server-side (${readiness.resolvedDisplay.rfqRoutingDisplay}); recipient address is not exposed in the browser.`
-      : 'Configured server-side; recipient address is not exposed in the browser (destination pending supplier confirmation).';
+  const rfqRoutingValue = readiness
+    ? readiness.resolvedDisplay.rfqRoutingDisplay
+    : 'Configured server-side; recipient address stays hidden from browser';
+
+  const policyStatusValue = readiness
+    ? readiness.approvalFlags.policiesSupplierApproved
+      ? 'Supplier-approved commercial policy text'
+      : 'Demo sample structures — supplier policy approval pending'
+    : 'Demo policy placeholders — supplier configuration required';
+
+  const pricingPostureValue = readiness
+    ? readiness.resolvedDisplay.pricingPostureDisplay
+    : 'Sample demonstration CAD tiers — supplier pricing approval pending';
+
+  const compatibilityApproverValue = readiness
+    ? readiness.resolvedDisplay.compatibilityApproverDisplay
+    : 'Demo sample fitment only — compatibility-data approver pending';
+
+  const configurationModeValue = readiness
+    ? readiness.resolvedDisplay.configurationModeDisplay
+    : 'Demo mode — not pilot-ready';
 
   const sectionNoticeText = policiesApproved
     ? readiness?.resolvedDisplay.policyStatusLabel ?? 'Supplier-configured commercial policies'
@@ -378,20 +346,59 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   </dd>
                 </div>
 
-                <div className="min-w-0 space-y-1 md:col-span-2">
+                <div className="min-w-0 space-y-1">
                   <dt
                     style={{ color: theme.textMuted }}
                     className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
                   >
                     <Route className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>RFQ Routing</span>
+                    <span>RFQ Routing Status</span>
                   </dt>
                   <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
                     {rfqRoutingValue}
                   </dd>
                 </div>
 
-                <div className="min-w-0 space-y-1 md:col-span-2">
+                <div className="min-w-0 space-y-1">
+                  <dt
+                    style={{ color: theme.textMuted }}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
+                  >
+                    <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Policy Text Status</span>
+                  </dt>
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                    {policyStatusValue}
+                  </dd>
+                </div>
+
+                <div className="min-w-0 space-y-1">
+                  <dt
+                    style={{ color: theme.textMuted }}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
+                  >
+                    <Tag className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Pricing Posture Status</span>
+                  </dt>
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                    {pricingPostureValue}
+                  </dd>
+                </div>
+
+                <div className="min-w-0 space-y-1">
+                  <dt
+                    style={{ color: theme.textMuted }}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Compatibility-Data Approver</span>
+                  </dt>
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                    {compatibilityApproverValue}
+                  </dd>
+                </div>
+
+                <div className="min-w-0 space-y-1">
                   <dt
                     style={{ color: theme.textMuted }}
                     className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
@@ -401,6 +408,19 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                   </dt>
                   <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
                     {supportValue}
+                  </dd>
+                </div>
+
+                <div className="min-w-0 space-y-1">
+                  <dt
+                    style={{ color: theme.textMuted }}
+                    className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
+                  >
+                    <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Configuration Mode</span>
+                  </dt>
+                  <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words">
+                    {configurationModeValue}
                   </dd>
                 </div>
               </dl>
@@ -462,28 +482,25 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                 </div>
 
                 <ul className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-2.5 text-xs">
-                  {readiness.missingFields.map((field) => {
-                    const safeField = getBuyerSafeMissingField(field);
-                    return (
-                      <li
-                        key={field.key}
-                        style={{ color: bodyTextColor }}
-                        className="min-w-0 flex items-start gap-2 leading-relaxed"
-                      >
-                        <CircleAlert
-                          style={{ color: theme.badgeWarnText }}
-                          className="w-3.5 h-3.5 shrink-0 mt-0.5"
-                          aria-hidden="true"
-                        />
-                        <span className="min-w-0 break-words">
-                          <strong style={{ color: strongBodyColor }} className="font-semibold">
-                            {safeField.label}:
-                          </strong>{' '}
-                          {safeField.reason}
-                        </span>
-                      </li>
-                    );
-                  })}
+                  {readiness.missingFields.map((field) => (
+                    <li
+                      key={field.key}
+                      style={{ color: bodyTextColor }}
+                      className="min-w-0 flex items-start gap-2 leading-relaxed"
+                    >
+                      <CircleAlert
+                        style={{ color: theme.badgeWarnText }}
+                        className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 break-words">
+                        <strong style={{ color: strongBodyColor }} className="font-semibold">
+                          {field.label}:
+                        </strong>{' '}
+                        {field.reason}
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               </div>
             )}

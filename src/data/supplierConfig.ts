@@ -3,16 +3,22 @@ import { clientConfig, type PolicyItem } from './clientConfig';
 export type SupplierStorefrontId = 'astrateq' | 'northlink' | 'voltdepot' | 'truenorth';
 export type SupplierStorefrontCode = 'AST' | 'NLT' | 'VDS' | 'TNU';
 export type SupplierConfigurationStatus = 'demo' | 'pilot-ready';
+export type RfqRoutingStatus = 'pending' | 'configured';
+export type PolicyConfigurationStatus = 'demo-placeholder' | 'supplier-approved';
+export type PricingPostureStatus = 'demo-sample' | 'supplier-approved';
+export type CompatibilityDataStatus = 'demo-unverified' | 'supplier-approved';
 
 export type SupplierConfigFieldKey =
   | 'supplierLegalName'
   | 'supplierDisplayName'
-  | 'rfqRecipientRoutingLabel'
   | 'supplierContactEmail'
   | 'supplierPhone'
   | 'supplierAddressOrHub'
+  | 'rfqRecipientRouting'
   | 'policyText'
-  | 'supportEscalationText';
+  | 'supportEscalationText'
+  | 'pricingPosture'
+  | 'compatibilityDataApprover';
 
 export interface SupplierConfiguration {
   storefrontId: SupplierStorefrontId;
@@ -21,25 +27,33 @@ export interface SupplierConfiguration {
   supplierLegalName: string;
   /** Storefront display name shown in UI chrome. */
   supplierDisplayName: string;
-  /** Non-secret server-side RFQ routing label (never store a real recipient email here). */
-  rfqRecipientRoutingLabel: string;
-  /** Explicit server-side routing confirmation flag (actual email stays in server env var). */
-  rfqRecipientRoutingConfigured: boolean;
-  /** Server-only environment variable name used by /api/rfq. */
-  rfqRecipientEnvVar: string;
   /** Public supplier buyer-support contact email (blank when pending configuration). */
   supplierContactEmail: string;
   /** Public supplier telephone number (blank when pending configuration). */
   supplierPhone: string;
   /** Supplier physical address or regional distribution hub (blank when pending configuration). */
   supplierAddressOrHub: string;
-  /** Whether published policies are demo placeholders or supplier-approved text. */
-  policyConfigurationStatus: 'demo-placeholder' | 'supplier-approved';
+  /** Server-side RFQ routing readiness status ('pending' until destination inbox is confirmed). */
+  rfqRecipientRoutingStatus: RfqRoutingStatus;
+  /** Explicit server-side routing confirmation flag (actual recipient stays server-only). */
+  rfqRecipientRoutingConfigured: boolean;
+  /** Non-secret routing label (never store an email address or internal technical identifier). */
+  rfqRecipientRoutingLabel: string;
+  /** Whether published policies are demo placeholders or supplier-approved legal terms. */
+  policyConfigurationStatus: PolicyConfigurationStatus;
   /** Active storefront policy documents. */
   policies: PolicyItem[];
   /** Buyer technical support & RMA escalation guidance (blank when pending configuration). */
   supportEscalationText: string;
-  /** Declared target mode; effective readiness is downgraded to 'demo' if any field is incomplete. */
+  /** Whether published CAD prices are sample demo tiers or supplier-approved pricing posture. */
+  pricingPostureStatus: PricingPostureStatus;
+  /** Supplier-approved commercial pricing posture summary (blank in demo mode). */
+  pricingPostureNote: string;
+  /** Whether vehicle/hardware compatibility records are demo-unverified or supplier-approved. */
+  compatibilityDataStatus: CompatibilityDataStatus;
+  /** Designated supplier compatibility-data approver name or role (blank in demo mode). */
+  compatibilityApproverName: string;
+  /** Declared target mode; effective readiness stays 'demo' unless all required approvals pass. */
   configurationStatus: SupplierConfigurationStatus;
 }
 
@@ -60,16 +74,24 @@ export interface SupplierReadinessReport {
   configuredFieldCount: number;
   configuredFields: SupplierConfigFieldKey[];
   missingFields: MissingSupplierField[];
-  rfqRecipientEnvVar: string;
+  approvalFlags: {
+    rfqRoutingConfigured: boolean;
+    policiesSupplierApproved: boolean;
+    pricingSupplierApproved: boolean;
+    compatibilitySupplierApproved: boolean;
+  };
   resolvedDisplay: {
     supplierName: string;
     legalNameDisplay: string;
-    rfqRoutingDisplay: string;
     contactEmailDisplay: string;
     phoneDisplay: string;
     addressOrHubDisplay: string;
+    rfqRoutingDisplay: string;
     policyStatusLabel: string;
     supportEscalationDisplay: string;
+    pricingPostureDisplay: string;
+    compatibilityApproverDisplay: string;
+    configurationModeDisplay: string;
   };
 }
 
@@ -103,14 +125,20 @@ function isValidNonPlaceholderPhone(phone: string | undefined | null): boolean {
 
 function sanitizeRoutingLabelForDisplay(
   label: string,
-  envVar: string,
+  status: RfqRoutingStatus,
   isConfigured: boolean
 ): string {
   const trimmed = label.trim();
-  if (!isConfigured || isPlaceholderValue(trimmed) || EMAIL_RE.test(trimmed) || trimmed.includes('@')) {
-    return `Demo placeholder — server-side RFQ recipient pending (${envVar}; recipient address never exposed to browser)`;
+  if (
+    status !== 'configured' ||
+    !isConfigured ||
+    isPlaceholderValue(trimmed) ||
+    EMAIL_RE.test(trimmed) ||
+    trimmed.includes('@')
+  ) {
+    return 'Configured server-side; recipient address stays hidden from browser (destination pending supplier confirmation)';
   }
-  return trimmed;
+  return `Configured server-side (${trimmed}); recipient address stays hidden from browser`;
 }
 
 function arePoliciesSupplierApproved(config: SupplierConfiguration): boolean {
@@ -121,13 +149,20 @@ function arePoliciesSupplierApproved(config: SupplierConfiguration): boolean {
     return false;
   }
   return config.policies.every((pol) => {
-    if (!pol.title.trim() || !pol.summary.trim() || !Array.isArray(pol.fullText) || pol.fullText.length === 0) {
+    if (
+      !pol.title.trim() ||
+      !pol.summary.trim() ||
+      !Array.isArray(pol.fullText) ||
+      pol.fullText.length === 0
+    ) {
       return false;
     }
     if (isPlaceholderValue(pol.demoTag) || isPlaceholderValue(pol.summary)) {
       return false;
     }
-    return pol.fullText.every((paragraph) => paragraph.trim().length > 0 && !isPlaceholderValue(paragraph));
+    return pol.fullText.every(
+      (paragraph) => paragraph.trim().length > 0 && !isPlaceholderValue(paragraph)
+    );
   });
 }
 
@@ -137,106 +172,146 @@ export function checkSupplierConfigurationCompleteness(
   const missingFields: MissingSupplierField[] = [];
   const configuredFields: SupplierConfigFieldKey[] = [];
 
-  if (isPlaceholderValue(config.supplierLegalName)) {
+  const legalReady = !isPlaceholderValue(config.supplierLegalName);
+  if (!legalReady) {
     missingFields.push({
       key: 'supplierLegalName',
-      label: 'Supplier legal name',
-      reason: 'Authorized supplier legal entity name is not configured.',
+      label: 'Supplier legal entity name',
+      reason: 'Authorized supplier legal business name is not yet configured.',
     });
   } else {
     configuredFields.push('supplierLegalName');
   }
 
-  if (isPlaceholderValue(config.supplierDisplayName)) {
+  const displayReady = !isPlaceholderValue(config.supplierDisplayName);
+  if (!displayReady) {
     missingFields.push({
       key: 'supplierDisplayName',
       label: 'Supplier display name',
-      reason: 'Storefront display name is not configured.',
+      reason: 'Storefront supplier display name is not yet configured.',
     });
   } else {
     configuredFields.push('supplierDisplayName');
   }
 
-  const routingContainsEmail =
-    config.rfqRecipientRoutingLabel.includes('@') ||
-    EMAIL_RE.test(config.rfqRecipientRoutingLabel.trim());
-  if (
-    !config.rfqRecipientRoutingConfigured ||
-    isPlaceholderValue(config.rfqRecipientRoutingLabel) ||
-    routingContainsEmail
-  ) {
-    missingFields.push({
-      key: 'rfqRecipientRoutingLabel',
-      label: 'RFQ recipient routing label',
-      reason: routingContainsEmail
-        ? `Routing label must not expose an email address in browser code; configure ${config.rfqRecipientEnvVar} server-side and set a safe routing label.`
-        : `Server-side RFQ recipient routing via ${config.rfqRecipientEnvVar} is not confirmed.`,
-    });
-  } else {
-    configuredFields.push('rfqRecipientRoutingLabel');
-  }
-
-  if (!isValidNonPlaceholderEmail(config.supplierContactEmail)) {
+  const emailReady = isValidNonPlaceholderEmail(config.supplierContactEmail);
+  if (!emailReady) {
     missingFields.push({
       key: 'supplierContactEmail',
-      label: 'Supplier contact email',
-      reason: 'Public supplier support email is missing or uses a demo/example placeholder.',
+      label: 'Public contact email',
+      reason: 'Verified supplier buyer-support email address is pending configuration.',
     });
   } else {
     configuredFields.push('supplierContactEmail');
   }
 
-  if (!isValidNonPlaceholderPhone(config.supplierPhone)) {
+  const phoneReady = isValidNonPlaceholderPhone(config.supplierPhone);
+  if (!phoneReady) {
     missingFields.push({
       key: 'supplierPhone',
-      label: 'Supplier phone',
-      reason: 'Supplier phone number is missing or uses a demo/555 placeholder.',
+      label: 'Support phone',
+      reason: 'Verified supplier telephone number is pending configuration.',
     });
   } else {
     configuredFields.push('supplierPhone');
   }
 
-  if (isPlaceholderValue(config.supplierAddressOrHub)) {
+  const addressReady = !isPlaceholderValue(config.supplierAddressOrHub);
+  if (!addressReady) {
     missingFields.push({
       key: 'supplierAddressOrHub',
-      label: 'Supplier address / distribution hub',
-      reason: 'Supplier physical address or distribution hub is not configured.',
+      label: 'Address / distribution hub',
+      reason: 'Supplier physical address or regional distribution hub is pending configuration.',
     });
   } else {
     configuredFields.push('supplierAddressOrHub');
+  }
+
+  const routingContainsEmail =
+    config.rfqRecipientRoutingLabel.includes('@') ||
+    EMAIL_RE.test(config.rfqRecipientRoutingLabel.trim());
+  const routingConfigured =
+    config.rfqRecipientRoutingStatus === 'configured' &&
+    config.rfqRecipientRoutingConfigured &&
+    !isPlaceholderValue(config.rfqRecipientRoutingLabel) &&
+    !routingContainsEmail;
+  if (!routingConfigured) {
+    missingFields.push({
+      key: 'rfqRecipientRouting',
+      label: 'RFQ routing status',
+      reason: routingContainsEmail
+        ? 'Routing label must not contain an email address; use a plain routing label while keeping the recipient server-side.'
+        : 'Server-side RFQ destination routing is pending supplier confirmation.',
+    });
+  } else {
+    configuredFields.push('rfqRecipientRouting');
   }
 
   const policiesApproved = arePoliciesSupplierApproved(config);
   if (!policiesApproved) {
     missingFields.push({
       key: 'policyText',
-      label: 'Policy text',
-      reason: 'Policies currently use demo placeholder text instead of supplier-approved terms.',
+      label: 'Policy text status',
+      reason:
+        'Published policy cards currently show sample demo structures and require supplier-approved legal terms.',
     });
   } else {
     configuredFields.push('policyText');
   }
 
-  if (isPlaceholderValue(config.supportEscalationText)) {
+  const supportReady = !isPlaceholderValue(config.supportEscalationText);
+  if (!supportReady) {
     missingFields.push({
       key: 'supportEscalationText',
       label: 'Support / escalation text',
-      reason: 'Supplier technical support and escalation instructions are not configured.',
+      reason:
+        'Supplier technical support hours and RMA escalation instructions are pending configuration.',
     });
   } else {
     configuredFields.push('supportEscalationText');
   }
 
-  const requiredFieldCount = 8;
+  const pricingApproved =
+    config.pricingPostureStatus === 'supplier-approved' &&
+    !isPlaceholderValue(config.pricingPostureNote);
+  if (!pricingApproved) {
+    missingFields.push({
+      key: 'pricingPosture',
+      label: 'Pricing posture status',
+      reason:
+        'Published CAD prices remain sample demonstration tiers until supplier pricing approval is recorded.',
+    });
+  } else {
+    configuredFields.push('pricingPosture');
+  }
+
+  const compatibilityApproved =
+    config.compatibilityDataStatus === 'supplier-approved' &&
+    !isPlaceholderValue(config.compatibilityApproverName);
+  if (!compatibilityApproved) {
+    missingFields.push({
+      key: 'compatibilityDataApprover',
+      label: 'Compatibility-data approver status',
+      reason:
+        'Vehicle fitment matrix remains unapproved demonstration data until a supplier approver is designated.',
+    });
+  } else {
+    configuredFields.push('compatibilityDataApprover');
+  }
+
+  const requiredFieldCount = 10;
   const isComplete = missingFields.length === 0;
-  const isPilotReady = isComplete && config.configurationStatus === 'pilot-ready';
+  const allApprovalFlagsMet =
+    routingConfigured && policiesApproved && pricingApproved && compatibilityApproved;
+  const isPilotReady =
+    isComplete && allApprovalFlagsMet && config.configurationStatus === 'pilot-ready';
   const effectiveStatus: SupplierConfigurationStatus = isPilotReady ? 'pilot-ready' : 'demo';
 
-  const legalReady = !isPlaceholderValue(config.supplierLegalName);
-  const emailReady = isValidNonPlaceholderEmail(config.supplierContactEmail);
-  const phoneReady = isValidNonPlaceholderPhone(config.supplierPhone);
-  const addressReady = !isPlaceholderValue(config.supplierAddressOrHub);
-  const supportReady = !isPlaceholderValue(config.supportEscalationText);
+  const configurationModeDisplay = isPilotReady
+    ? 'Pilot-ready (all required fields and supplier approvals complete)'
+    : config.configurationStatus === 'pilot-ready'
+      ? 'Demo mode — not pilot-ready (required supplier-approved fields missing)'
+      : 'Demo mode — not pilot-ready (supplier configuration incomplete)';
 
   return {
     storefrontId: config.storefrontId,
@@ -249,32 +324,44 @@ export function checkSupplierConfigurationCompleteness(
     configuredFieldCount: configuredFields.length,
     configuredFields,
     missingFields,
-    rfqRecipientEnvVar: config.rfqRecipientEnvVar,
+    approvalFlags: {
+      rfqRoutingConfigured: routingConfigured,
+      policiesSupplierApproved: policiesApproved,
+      pricingSupplierApproved: pricingApproved,
+      compatibilitySupplierApproved: compatibilityApproved,
+    },
     resolvedDisplay: {
       supplierName: config.supplierDisplayName.trim() || 'Supplier name pending configuration',
       legalNameDisplay: legalReady
         ? config.supplierLegalName.trim()
-        : 'Demo mode — supplier legal entity name pending configuration',
-      rfqRoutingDisplay: sanitizeRoutingLabelForDisplay(
-        config.rfqRecipientRoutingLabel,
-        config.rfqRecipientEnvVar,
-        config.rfqRecipientRoutingConfigured
-      ),
+        : 'Pending supplier legal entity configuration',
       contactEmailDisplay: emailReady
         ? config.supplierContactEmail.trim()
-        : 'Demo placeholder — supplier contact email pending configuration (RFQs route server-side)',
+        : 'Supplier contact email pending configuration',
       phoneDisplay: phoneReady
         ? config.supplierPhone.trim()
-        : 'Demo placeholder — supplier phone pending configuration',
+        : 'Supplier phone pending configuration',
       addressOrHubDisplay: addressReady
         ? config.supplierAddressOrHub.trim()
-        : 'Demo placeholder — supplier address & distribution hub pending configuration',
+        : 'Supplier address / hub pending configuration',
+      rfqRoutingDisplay: sanitizeRoutingLabelForDisplay(
+        config.rfqRecipientRoutingLabel,
+        config.rfqRecipientRoutingStatus,
+        config.rfqRecipientRoutingConfigured
+      ),
       policyStatusLabel: policiesApproved
         ? 'Supplier-configured commercial policies'
         : 'Demo policy placeholders — supplier configuration required',
       supportEscalationDisplay: supportReady
         ? config.supportEscalationText.trim()
-        : 'Demo placeholder — supplier support & technical escalation text pending configuration',
+        : 'Pending supplier support & technical escalation configuration',
+      pricingPostureDisplay: pricingApproved
+        ? config.pricingPostureNote.trim()
+        : 'Sample demonstration CAD tiers — formal supplier pricing approval pending',
+      compatibilityApproverDisplay: compatibilityApproved
+        ? `Supplier-approved (${config.compatibilityApproverName.trim()})`
+        : 'Demo sample fitment only — compatibility-data approver pending',
+      configurationModeDisplay,
     },
   };
 }
@@ -345,15 +432,19 @@ export const SUPPLIER_CONFIGS: Record<SupplierStorefrontId, SupplierConfiguratio
     storefrontCode: 'AST',
     supplierLegalName: '',
     supplierDisplayName: 'Astrateq Gadgets',
-    rfqRecipientRoutingLabel: '',
-    rfqRecipientRoutingConfigured: false,
-    rfqRecipientEnvVar: 'RFQ_RECIPIENT_ASTRATEQ',
     supplierContactEmail: '',
     supplierPhone: '',
     supplierAddressOrHub: '',
+    rfqRecipientRoutingStatus: 'pending',
+    rfqRecipientRoutingConfigured: false,
+    rfqRecipientRoutingLabel: '',
     policyConfigurationStatus: 'demo-placeholder',
     policies: clientConfig.policies,
     supportEscalationText: '',
+    pricingPostureStatus: 'demo-sample',
+    pricingPostureNote: '',
+    compatibilityDataStatus: 'demo-unverified',
+    compatibilityApproverName: '',
     configurationStatus: 'demo',
   },
   northlink: {
@@ -361,18 +452,22 @@ export const SUPPLIER_CONFIGS: Record<SupplierStorefrontId, SupplierConfiguratio
     storefrontCode: 'NLT',
     supplierLegalName: '',
     supplierDisplayName: 'NorthLink Telematics',
-    rfqRecipientRoutingLabel: '',
-    rfqRecipientRoutingConfigured: false,
-    rfqRecipientEnvVar: 'RFQ_RECIPIENT_NORTHLINK',
     supplierContactEmail: '',
     supplierPhone: '',
     supplierAddressOrHub: '',
+    rfqRecipientRoutingStatus: 'pending',
+    rfqRecipientRoutingConfigured: false,
+    rfqRecipientRoutingLabel: '',
     policyConfigurationStatus: 'demo-placeholder',
     policies: buildDemoStorefrontPolicies(
       'NorthLink Telematics',
       'Telematics kits and pre-terminated Y-splitters ship consolidated by terminal location.'
     ),
     supportEscalationText: '',
+    pricingPostureStatus: 'demo-sample',
+    pricingPostureNote: '',
+    compatibilityDataStatus: 'demo-unverified',
+    compatibilityApproverName: '',
     configurationStatus: 'demo',
   },
   voltdepot: {
@@ -380,18 +475,22 @@ export const SUPPLIER_CONFIGS: Record<SupplierStorefrontId, SupplierConfiguratio
     storefrontCode: 'VDS',
     supplierLegalName: '',
     supplierDisplayName: 'VoltDepot Systems',
-    rfqRecipientRoutingLabel: '',
-    rfqRecipientRoutingConfigured: false,
-    rfqRecipientEnvVar: 'RFQ_RECIPIENT_VOLTDEPOT',
     supplierContactEmail: '',
     supplierPhone: '',
     supplierAddressOrHub: '',
+    rfqRecipientRoutingStatus: 'pending',
+    rfqRecipientRoutingConfigured: false,
+    rfqRecipientRoutingLabel: '',
     policyConfigurationStatus: 'demo-placeholder',
     policies: buildDemoStorefrontPolicies(
       'VoltDepot Systems',
       'Pedestals, DC fast cabinets, and load panels ship via LTL liftgate freight coordinated with site readiness.'
     ),
     supportEscalationText: '',
+    pricingPostureStatus: 'demo-sample',
+    pricingPostureNote: '',
+    compatibilityDataStatus: 'demo-unverified',
+    compatibilityApproverName: '',
     configurationStatus: 'demo',
   },
   truenorth: {
@@ -399,18 +498,22 @@ export const SUPPLIER_CONFIGS: Record<SupplierStorefrontId, SupplierConfiguratio
     storefrontCode: 'TNU',
     supplierLegalName: '',
     supplierDisplayName: 'TrueNorth Upfitting',
-    rfqRecipientRoutingLabel: '',
-    rfqRecipientRoutingConfigured: false,
-    rfqRecipientEnvVar: 'RFQ_RECIPIENT_TRUENORTH',
     supplierContactEmail: '',
     supplierPhone: '',
     supplierAddressOrHub: '',
+    rfqRecipientRoutingStatus: 'pending',
+    rfqRecipientRoutingConfigured: false,
+    rfqRecipientRoutingLabel: '',
     policyConfigurationStatus: 'demo-placeholder',
     policies: buildDemoStorefrontPolicies(
       'TrueNorth Upfitting',
       'Upfitting kits are staged at regional Canadian bays or palletized for fleet shop delivery.'
     ),
     supportEscalationText: '',
+    pricingPostureStatus: 'demo-sample',
+    pricingPostureNote: '',
+    compatibilityDataStatus: 'demo-unverified',
+    compatibilityApproverName: '',
     configurationStatus: 'demo',
   },
 };
