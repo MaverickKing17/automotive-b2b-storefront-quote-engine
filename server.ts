@@ -184,12 +184,11 @@ export function createApiApp() {
       const result = await processRfqSubmission(req.body);
       res.setHeader('Cache-Control', 'no-store');
       res.status(result.httpStatus).json(result.body);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unexpected server error.';
+    } catch {
       res.status(500).json({
         ok: false,
         code: 'INTERNAL_ERROR',
-        error: `Failed to process RFQ submission: ${message}`,
+        error: 'Failed to process RFQ submission due to an unexpected server error.',
       });
     }
   });

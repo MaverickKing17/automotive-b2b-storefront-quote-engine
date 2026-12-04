@@ -198,9 +198,15 @@ async function main() {
     delete process.env.KV_REST_API_TOKEN;
     delete process.env.RFQ_REQUIRE_DURABLE_STORAGE;
 
-    const { clearTestCapturedEmails, getEmailRoutingConfig, getTestCapturedEmails } = await import(
-      '../api/_rfqEmail.js'
-    );
+    const {
+      clearTestCapturedEmails,
+      EmailDeliveryTimeoutError,
+      getEmailRoutingConfig,
+      getTestCapturedEmails,
+      sendRfqEmail,
+    } = await import('../api/_rfqEmail.js');
+    const { processRfqSubmission } = await import('../api/_rfqCore.js');
+    const { findRfqByIdempotencyKey } = await import('../api/_rfqStore.js');
     const { createApiApp } = await import('../server.js');
     const vercelHandlerModule = await import('../api/rfq.js');
     const vercelHandler = vercelHandlerModule.default;
@@ -379,7 +385,117 @@ async function main() {
     const idempKeysInRedis = Array.from(mockRedis.kv.keys()).filter((k) => k.startsWith('rfq:idemp:'));
     assert.equal(idempKeysInRedis.length, 1);
 
-    // 4. Secret redaction verification across all responses and persisted store
+    // 4. Server-side validation & payload limit checks
+    const validationCases: Array<{ name: string; body: Record<string, unknown>; expectedStatus: number }> = [
+      {
+        name: 'unknownStorefront',
+        body: { ...createSamplePayload(`rfq-val-${crypto.randomUUID()}`), storefrontId: 'unknown', storefrontCode: 'ZZZ' },
+        expectedStatus: 400,
+      },
+      {
+        name: 'missingRequiredContact',
+        body: {
+          ...createSamplePayload(`rfq-val-${crypto.randomUUID()}`),
+          contact: { fullName: '', companyName: '', workEmail: 'buyer@fleet.invalid', phone: '416-555-0299' },
+        },
+        expectedStatus: 400,
+      },
+      {
+        name: 'invalidQuantity',
+        body: {
+          ...createSamplePayload(`rfq-val-${crypto.randomUUID()}`, 0),
+        },
+        expectedStatus: 400,
+      },
+      {
+        name: 'invalidVehicleGroup',
+        body: {
+          ...createSamplePayload(`rfq-val-${crypto.randomUUID()}`),
+          vehicleGroups: [
+            {
+              year: 'bad-year',
+              make: 'Ford',
+              model: 'Transit',
+              vehicleClass: 'Commercial Van',
+              vehicleCount: 0,
+              powerSource: 'Nuclear',
+            },
+          ],
+        },
+        expectedStatus: 400,
+      },
+      {
+        name: 'invalidContactEmailAndPhone',
+        body: {
+          ...createSamplePayload(`rfq-val-${crypto.randomUUID()}`),
+          contact: {
+            fullName: 'Test Buyer',
+            companyName: 'Fleet Co',
+            workEmail: 'bad..email@domain..invalid',
+            phone: '12345abc',
+          },
+        },
+        expectedStatus: 400,
+      },
+      {
+        name: 'payloadExceeds1Mb',
+        body: createSamplePayload(`rfq-val-${crypto.randomUUID()}`, 10, 'X'.repeat(1024 * 1024 + 100)),
+        expectedStatus: 413,
+      },
+    ];
+
+    for (const tc of validationCases) {
+      const valRes = await processRfqSubmission(tc.body);
+      assert.equal(valRes.httpStatus, tc.expectedStatus, `Validation case failed: ${tc.name}`);
+      assert.equal(valRes.body.ok, false, `Expected ok:false for ${tc.name}`);
+      assert.equal(valRes.body.code, 'VALIDATION_ERROR', `Expected VALIDATION_ERROR for ${tc.name}`);
+    }
+
+    // 5. Provider failure preservation & recovery retry (same key + same payload)
+    const providerFailKey = `rfq-provfail-${crypto.randomUUID()}`;
+    const providerFailPayload = createSamplePayload(providerFailKey, 15, 'Provider failure test');
+
+    const failRes = await processRfqSubmission(providerFailPayload, {
+      sendEmail: async () => {
+        throw new Error(`SMTP auth failed for ${testFrom} -> ${testRecipient}`);
+      },
+    });
+    assert.equal(failRes.httpStatus, 502);
+    assert.equal(failRes.body.ok, false);
+    assert.equal(failRes.body.code, 'PROVIDER_ERROR');
+    assert.equal(failRes.body.recordPreserved, true);
+    assert.match(String(failRes.body.quoteId), /^RFQ-AST-\d{6}$/);
+
+    const failedRecord = await findRfqByIdempotencyKey(providerFailKey);
+    assert.ok(failedRecord, 'Failed delivery must preserve durable RFQ record');
+    assert.equal(failedRecord!.status, 'delivery_failed');
+    assert.equal(failedRecord!.quoteId, failRes.body.quoteId);
+
+    const timeoutKey = `rfq-timeout-${crypto.randomUUID()}`;
+    const timeoutRes = await processRfqSubmission(createSamplePayload(timeoutKey, 12), {
+      sendEmail: async () => {
+        throw new EmailDeliveryTimeoutError('Provider timed out');
+      },
+    });
+    assert.equal(timeoutRes.httpStatus, 504);
+    assert.equal(timeoutRes.body.ok, false);
+    assert.equal(timeoutRes.body.code, 'PROVIDER_TIMEOUT');
+    assert.equal(timeoutRes.body.recordPreserved, true);
+
+    // Retry same failed key + same payload after provider recovers
+    clearTestCapturedEmails();
+    const recoverRes = await processRfqSubmission(providerFailPayload, { sendEmail: sendRfqEmail });
+    assert.equal(recoverRes.httpStatus, 201);
+    assert.equal(recoverRes.body.ok, true);
+    assert.equal(recoverRes.body.code, 'RFQ_SUBMITTED');
+    assert.equal(recoverRes.body.quoteId, failRes.body.quoteId, 'Recovery retry must preserve original quoteId');
+    assert.equal(getTestCapturedEmails().length, 1);
+
+    const recoveredRecord = await findRfqByIdempotencyKey(providerFailKey);
+    assert.equal(recoveredRecord?.status, 'delivered');
+    assert.ok(recoveredRecord?.emailDelivery?.messageId);
+
+    // 6. Secret redaction verification across all responses and persisted store
     const localJsonRaw = await fs.readFile(tmpStoreFile, 'utf8');
     const allSerialized = JSON.stringify({
       body1,
@@ -392,6 +508,9 @@ async function main() {
       vRes2,
       vReplay,
       vConflict,
+      failRes,
+      timeoutRes,
+      recoverRes,
       localJsonRaw,
       redisDump: Array.from(mockRedis.kv.entries()),
     });
@@ -433,6 +552,16 @@ async function main() {
             redisIdempKeyCount: idempKeysInRedis.length,
             providerSendCount: getTestCapturedEmails().length,
             publicResponseRedacted: true,
+          },
+          validationChecksPassed: validationCases.map((c) => c.name),
+          providerFailureAndRecovery: {
+            failureStatus: failRes.httpStatus,
+            failureCode: failRes.body.code,
+            recordPreservedOnFailure: failRes.body.recordPreserved,
+            timeoutStatus: timeoutRes.httpStatus,
+            timeoutCode: timeoutRes.body.code,
+            recoveryStatus: recoverRes.httpStatus,
+            preservedSameQuoteIdOnRecovery: recoverRes.body.quoteId === failRes.body.quoteId,
           },
           secretsRedacted: true,
         },

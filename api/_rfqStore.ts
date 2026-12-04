@@ -169,6 +169,7 @@ async function execRedisCommand<T = unknown>(command: Array<string | number>): P
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(command),
+    signal: AbortSignal.timeout(5000),
   });
   if (!res.ok) {
     throw new Error(`Idempotency store returned HTTP ${res.status}.`);
@@ -200,7 +201,10 @@ async function writeLocalEntriesAtomic(entries: PersistedRfqEntry[]): Promise<vo
   const dir = path.dirname(filePath);
   await fs.mkdir(dir, { recursive: true });
   const tmpPath = path.join(dir, `.${path.basename(filePath)}.${crypto.randomUUID()}.tmp`);
-  await fs.writeFile(tmpPath, JSON.stringify(entries, null, 2), 'utf-8');
+  await fs.writeFile(tmpPath, JSON.stringify(entries, null, 2), {
+    encoding: 'utf-8',
+    mode: 0o600,
+  });
   await fs.rename(tmpPath, filePath);
 }
 

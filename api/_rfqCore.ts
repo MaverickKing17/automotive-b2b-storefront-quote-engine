@@ -85,6 +85,48 @@ function toPublicRfqRecord(entry: PersistedRfqEntry) {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
+const PHONE_FORMAT_RE = /^[+\d().\-\s/]+(?:\s*(?:ext\.?|x)\s*\d{1,6})?$/i;
+const VEHICLE_YEAR_RE = /^(?:19[89]\d|20[0-3]\d)(?:\s*[-–/]\s*(?:19[89]\d|20[0-3]\d))?$/;
+const ALLOWED_POWER_SOURCES = new Set([
+  'OBD-II',
+  'J1939',
+  '12V',
+  '24V',
+  'USB-C',
+  'EV Port',
+  "I don't know",
+]);
+const MAX_RFQ_PAYLOAD_BYTES = 1024 * 1024;
+
+function isValidContactEmail(email: string): boolean {
+  if (!EMAIL_RE.test(email) || email.length > 254) return false;
+  const [local, domain, ...extra] = email.split('@');
+  if (!local || !domain || extra.length > 0) return false;
+  if (local.startsWith('.') || local.endsWith('.') || local.includes('..')) return false;
+  if (domain.startsWith('.') || domain.endsWith('.') || domain.includes('..')) return false;
+  return domain.split('.').every((label) => label.length >= 1 && label.length <= 63);
+}
+
+function isValidContactPhone(phone: string): boolean {
+  if (!PHONE_FORMAT_RE.test(phone)) return false;
+  const digits = phone.replace(/\D/g, '').length;
+  return digits >= 7 && digits <= 20;
+}
+
+async function saveRfqEntryWithRetry(entry: PersistedRfqEntry): Promise<boolean> {
+  try {
+    const first = await saveRfqEntry(entry);
+    if (first) return true;
+  } catch {
+    // retry once after short backoff
+  }
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  try {
+    return await saveRfqEntry(entry);
+  } catch {
+    return false;
+  }
+}
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -172,6 +214,28 @@ export async function processRfqSubmission(
         ok: false,
         code: 'VALIDATION_ERROR' satisfies RfqOutcomeCode,
         error: 'Request body must be a JSON object.',
+      },
+    };
+  }
+
+  try {
+    if (Buffer.byteLength(JSON.stringify(rawBody), 'utf8') > MAX_RFQ_PAYLOAD_BYTES) {
+      return {
+        httpStatus: 413,
+        body: {
+          ok: false,
+          code: 'VALIDATION_ERROR' satisfies RfqOutcomeCode,
+          error: 'Request body exceeds 1 MB limit.',
+        },
+      };
+    }
+  } catch {
+    return {
+      httpStatus: 400,
+      body: {
+        ok: false,
+        code: 'VALIDATION_ERROR' satisfies RfqOutcomeCode,
+        error: 'Request body could not be serialized.',
       },
     };
   }
@@ -303,6 +367,10 @@ export async function processRfqSubmission(
       { required: true, max: 20 },
       fieldErrors
     );
+    if (year && !VEHICLE_YEAR_RE.test(year)) {
+      fieldErrors[`vehicleGroups.${idx}.year`] =
+        'vehicleGroups year must be a valid 4-digit model year (e.g. 2025).';
+    }
     const make = readBoundedString(
       grp.make,
       `vehicleGroups.${idx}.make`,
@@ -327,6 +395,10 @@ export async function processRfqSubmission(
       { required: true, max: 40 },
       fieldErrors
     );
+    if (powerSource && !ALLOWED_POWER_SOURCES.has(powerSource)) {
+      fieldErrors[`vehicleGroups.${idx}.powerSource`] =
+        'powerSource must be one of OBD-II, J1939, 12V, 24V, USB-C, EV Port, or I don\'t know.';
+    }
     const vehicleCount = grp.vehicleCount;
     if (
       typeof vehicleCount !== 'number' ||
@@ -460,7 +532,7 @@ export async function processRfqSubmission(
       { required: true, max: 254 },
       fieldErrors
     );
-    if (workEmail && !EMAIL_RE.test(workEmail)) {
+    if (workEmail && !isValidContactEmail(workEmail)) {
       fieldErrors['contact.workEmail'] = 'A valid business email address is required.';
     } else {
       sanitizedContact.workEmail = workEmail;
@@ -472,10 +544,9 @@ export async function processRfqSubmission(
       { required: true, max: 40 },
       fieldErrors
     );
-    const digits = phone.replace(/\D/g, '').length;
-    if (phone && (digits < 7 || digits > 20)) {
+    if (phone && !isValidContactPhone(phone)) {
       fieldErrors['contact.phone'] =
-        'A valid contact telephone number (7 to 20 digits) is required.';
+        'A valid contact telephone number (7 to 20 digits, standard formatting) is required.';
     } else {
       sanitizedContact.phone = phone;
     }
@@ -649,7 +720,7 @@ export async function processRfqSubmission(
           payload: storedPayload,
         };
         const recordPreserved = storageInfo.durable
-          ? await saveRfqEntry(entry).catch(() => false)
+          ? await saveRfqEntryWithRetry(entry)
           : false;
 
         return {
@@ -715,7 +786,7 @@ export async function processRfqSubmission(
           payload: storedPayload,
         };
 
-        const recordPreserved = await saveRfqEntry(entry).catch(() => false);
+        const recordPreserved = await saveRfqEntryWithRetry(entry);
         const publicEmailDelivery = buildPublicEmailDeliveryMeta({
           configured: true,
           attempted: true,
@@ -766,7 +837,7 @@ export async function processRfqSubmission(
           emailDelivery: emailDeliveryMeta,
           payload: storedPayload,
         };
-        const recordPreserved = await saveRfqEntry(entry).catch(() => false);
+        const recordPreserved = await saveRfqEntryWithRetry(entry);
 
         return {
           httpStatus: isTimeout ? 504 : 502,

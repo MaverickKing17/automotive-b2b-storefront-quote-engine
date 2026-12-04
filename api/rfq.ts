@@ -144,12 +144,11 @@ export default async function handler(
   try {
     const result = await processRfqSubmission(parsedBody);
     sendJson(res, result.httpStatus, result.body);
-  } catch (err) {
-    const message = err instanceof Error ? err.message : 'Unexpected server error.';
+  } catch {
     sendJson(res, 500, {
       ok: false,
       code: 'INTERNAL_ERROR',
-      error: `Failed to process RFQ submission: ${message}`,
+      error: 'Failed to process RFQ submission due to an unexpected server error.',
     });
   }
 }
