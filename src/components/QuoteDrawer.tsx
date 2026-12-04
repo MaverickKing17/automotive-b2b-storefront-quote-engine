@@ -514,7 +514,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
             : null;
         if (response.status === 404 && !externalWebhook) {
           throw new Error(
-            'Submission failed (HTTP 404): the /api/rfq intake endpoint is not available in this deployment. Your entered quote data has been preserved.'
+            'Submission failed: the quotation intake service is unavailable in this deployment. Your entered quote data has been preserved.'
           );
         }
         throw new Error(
@@ -539,10 +539,17 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
           emailMeta?.delivered !== true
         ) {
           throw new Error(
-            'Intake server did not confirm email provider acceptance with a quote reference. Your entered quote data has been preserved.'
+            'Intake server did not confirm acceptance with a quote reference. Your entered quote data has been preserved.'
           );
         }
       }
+
+      const supplierReadiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
+      const isSupplierComplete = supplierReadiness.isPilotReady;
+      const serverPilotReady =
+        typeof responseData?.supplierPilotReady === 'boolean'
+          ? responseData.supplierPilotReady
+          : responseData?.routingMode === 'pilot-ready';
 
       const returnedQuoteId =
         responseData && typeof responseData.quoteId === 'string' && responseData.quoteId.trim()
@@ -570,43 +577,38 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
               configured?: boolean;
               attempted?: boolean;
               delivered?: boolean;
-              recipientMasked?: string;
-              missingConfig?: unknown;
             })
           : undefined;
 
       const externalConfigured = Boolean(externalWebhook);
       const emailDelivered = Boolean(emailDeliveryObj?.delivered);
-      const missingEmailConfig = Array.isArray(emailDeliveryObj?.missingConfig)
-        ? emailDeliveryObj.missingConfig.filter((item): item is string => typeof item === 'string')
-        : undefined;
-      const emailRecipient =
-        typeof emailDeliveryObj?.recipientMasked === 'string'
-          ? emailDeliveryObj.recipientMasked
-          : undefined;
+      const isPilotConfirmedEmail =
+        !externalConfigured && emailDelivered && isSupplierComplete && serverPilotReady;
+      const isPilotConfirmedWebhook = externalConfigured && isSupplierComplete;
+      const routingMode: 'demo' | 'pilot-ready' =
+        isPilotConfirmedEmail || isPilotConfirmedWebhook ? 'pilot-ready' : 'demo';
 
-      const mode: SubmittedRfqRecord['mode'] = externalConfigured
+      const mode: SubmittedRfqRecord['mode'] = isPilotConfirmedWebhook
         ? 'webhook'
-        : emailDelivered
+        : isPilotConfirmedEmail
           ? 'email-routed'
-          : 'backend-api';
+          : 'demo-intake';
 
-      const deliveryStatus = externalConfigured
-        ? 'Delivered to configured supplier webhook endpoint.'
-        : emailDelivered
-          ? `Quotation summary emailed to designated ${storefront.brandName} RFQ recipient${emailRecipient ? ` (${emailRecipient})` : ''} and persisted on the intake server.`
-          : 'Persisted to local Express intake store (/api/rfq → data/rfq-submissions.json) only. No email was dispatched because server email routing credentials are not configured.';
+      const deliveryStatus = isPilotConfirmedWebhook
+        ? 'Submitted and accepted by the configured supplier intake endpoint.'
+        : isPilotConfirmedEmail
+          ? `Your RFQ was accepted and emailed to the configured ${storefront.brandName} supplier recipient.`
+          : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier recipient routing and commercial order processing are inactive.';
 
       onSetSubmittedRecord({
         quoteId: returnedQuoteId,
         idempotencyKey: draftIdempotencyKey,
         submittedAt: persistedAt,
         mode,
+        routingMode,
         deliveryStatus,
-        externalDeliveryConfigured: externalConfigured || emailDelivered,
+        externalDeliveryConfigured: isPilotConfirmedEmail || isPilotConfirmedWebhook,
         emailDelivered,
-        emailRecipient,
-        missingEmailConfig,
         payload: persistedRecordPayload,
       });
     } catch (err) {
@@ -766,47 +768,54 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   ? (submittedRecord.payload.contact as Partial<ContactDetails>)
                   : contact;
               const summaryLine = formatSubmittedSummary(storefront, submittedRecord.payload);
-              const isWebhook = submittedRecord.mode === 'webhook';
-              const isEmailRouted =
-                submittedRecord.mode === 'email-routed' || submittedRecord.emailDelivered === true;
+              const isSupplierPilotReady = checkSupplierConfigurationCompleteness(
+                storefront.supplierConfig
+              ).isPilotReady;
+              const isPilotWebhook =
+                isSupplierPilotReady &&
+                submittedRecord.mode === 'webhook' &&
+                submittedRecord.routingMode !== 'demo';
+              const isPilotEmailRouted =
+                isSupplierPilotReady &&
+                submittedRecord.routingMode !== 'demo' &&
+                (submittedRecord.mode === 'email-routed' ||
+                  submittedRecord.emailDelivered === true);
+              const isPilotConfirmed = isPilotWebhook || isPilotEmailRouted;
+              const displayedStatusCopy = isPilotConfirmed
+                ? submittedRecord.deliveryStatus
+                : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier recipient routing and commercial order processing are inactive.';
 
               return (
                 <div className="space-y-5" data-testid="rfq-confirmation">
                   <div
                     style={{
                       backgroundColor: theme.bgSurface,
-                      borderColor:
-                        isWebhook || isEmailRouted
-                          ? theme.badgeVerifiedBorder
-                          : theme.badgeWarnBorder,
+                      borderColor: isPilotConfirmed
+                        ? theme.badgeVerifiedBorder
+                        : theme.badgeWarnBorder,
                     }}
                     className="border p-5 space-y-3"
                   >
                     <div
                       style={{
-                        color:
-                          isWebhook || isEmailRouted
-                            ? theme.badgeVerifiedText
-                            : theme.badgeWarnText,
+                        color: isPilotConfirmed ? theme.badgeVerifiedText : theme.badgeWarnText,
                       }}
                       className="flex items-center gap-2 text-xs font-mono-tech uppercase tracking-wider"
                     >
                       <FileCheck2 className="w-4 h-4" aria-hidden="true" />
                       <span>
-                        {isWebhook
-                          ? 'Supplier Webhook Delivered'
-                          : isEmailRouted
-                            ? 'Supplier Email Delivered'
-                            : 'Local Intake Recorded · Email Routing Not Configured'}
+                        {isPilotWebhook
+                          ? 'Supplier Endpoint Accepted'
+                          : isPilotEmailRouted
+                            ? 'Supplier Email Accepted'
+                            : 'Demonstration Intake Route'}
                       </span>
                     </div>
 
                     <h3 className="font-display text-xl font-bold">
-                      {isWebhook
-                        ? 'Quotation request delivered'
-                        : isEmailRouted
-                          ? 'Quotation request submitted and emailed'
-                          : 'Quotation request recorded locally (email not sent)'}
+                      {isPilotConfirmed
+                        ? 'Quotation request emailed to the configured supplier recipient'
+                        : 'Quotation request submitted to the demonstration intake route'}
                     </h3>
 
                     {submittedRecord.quoteId && (
@@ -815,7 +824,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           style={{ color: theme.textMuted }}
                           className="text-[11px] font-mono-tech uppercase tracking-wider"
                         >
-                          Server-Generated Quote Reference
+                          Quote Reference
                         </div>
                         <div
                           data-testid="rfq-quote-id"
@@ -844,28 +853,13 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                       style={{ color: theme.textSecondary }}
                       className="text-sm leading-relaxed"
                     >
-                      {submittedRecord.deliveryStatus}
+                      {displayedStatusCopy}
                     </p>
 
-                    {!isWebhook &&
-                      !isEmailRouted &&
-                      submittedRecord.missingEmailConfig &&
-                      submittedRecord.missingEmailConfig.length > 0 && (
-                        <div
-                          style={{
-                            backgroundColor: theme.badgeWarnBg,
-                            borderColor: theme.badgeWarnBorder,
-                            color: theme.badgeWarnText,
-                          }}
-                          className="border px-3 py-2 text-xs font-mono-tech"
-                        >
-                          Missing server email config: {submittedRecord.missingEmailConfig.join(', ')}
-                        </div>
-                      )}
-
                     <p style={{ color: theme.textMuted }} className="text-xs font-mono-tech">
-                      Demonstration storefront — no commercial order or checkout payment has been
-                      processed.
+                      {isPilotConfirmed
+                        ? 'Configured supplier intake — formal quote terms and 50+ unit allocations remain subject to supplier quotation.'
+                        : 'Demonstration storefront — no commercial order, checkout payment, or live supplier recipient dispatch has been processed.'}
                     </p>
                   </div>
 

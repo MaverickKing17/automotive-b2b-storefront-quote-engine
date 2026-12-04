@@ -845,18 +845,18 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
     defaultCategory: 'All Hardware',
     trustPillars: [
       {
-        title: 'Explicit Fitment States',
-        subtitle: 'Verified, conditional, or unverified',
+        title: 'Clear Fitment Status',
+        subtitle: 'Verified, requires confirmation, or not compatible',
         icon: 'shield',
       },
       {
         title: 'Structured CAD Tiers',
-        subtitle: 'Sample 1–9, 10–49 & 50+ quotes',
+        subtitle: 'Sample 1–9, 10–49 & 50+ formal quotes',
         icon: 'layers',
       },
       {
         title: 'Deployment Qualification',
-        subtitle: 'Vehicle groups, power & harness notes',
+        subtitle: 'Vehicle groups, power source & harness notes',
         icon: 'wrench',
       },
     ],

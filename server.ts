@@ -15,6 +15,11 @@ import {
   getStorageBackendInfo,
   readAllRfqEntries,
 } from './api/_rfqStore.js';
+import {
+  SUPPLIER_CONFIGS,
+  checkSupplierConfigurationCompleteness,
+  type SupplierStorefrontId,
+} from './src/data/supplierConfig.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -62,18 +67,18 @@ export function createApiApp() {
     const entries = await readAllRfqEntries().catch(() => []);
     const emailConfig = getEmailRoutingConfig('astrateq');
     const storageInfo = getStorageBackendInfo();
+    const storefrontId =
+      (emailConfig.pilotStorefrontId as SupplierStorefrontId) in SUPPLIER_CONFIGS
+        ? (emailConfig.pilotStorefrontId as SupplierStorefrontId)
+        : 'astrateq';
+    const readiness = checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS[storefrontId]);
     res.json({
       status: 'ok',
       persistedRfqCount: entries.length,
-      pilotSupplierBrand: emailConfig.supplierBrand,
-      pilotStorefrontId: emailConfig.pilotStorefrontId,
-      storage: storageInfo,
-      emailDelivery: {
-        configured: emailConfig.configured,
-        mode: emailConfig.mode,
-        requireEmailDelivery: emailConfig.requireEmailDelivery,
-        missingConfig: emailConfig.missingConfig,
-      },
+      supplierConfigurationStatus: readiness.effectiveStatus,
+      supplierPilotReady: readiness.isPilotReady,
+      routingConfigured: emailConfig.configured,
+      storageDurable: storageInfo.durable,
     });
   });
 

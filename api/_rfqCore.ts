@@ -20,6 +20,12 @@ import {
   type PersistedRfqEntry,
 } from './_rfqStore.js';
 
+import {
+  SUPPLIER_CONFIGS,
+  checkSupplierConfigurationCompleteness,
+  type SupplierStorefrontId,
+} from '../src/data/supplierConfig.js';
+
 export type RfqOutcomeCode =
   | 'RFQ_SUBMITTED'
   | 'DUPLICATE_REPLAY'
@@ -38,6 +44,43 @@ export interface RfqProcessResult {
 
 export interface RfqSubmissionDeps {
   sendEmail?: (record: RfqEmailRecord, config: EmailRoutingConfig) => Promise<EmailDeliveryResult>;
+  isSupplierPilotReady?: (storefrontId: SupplierStorefrontId) => boolean;
+}
+
+function buildPublicEmailDeliveryMeta(meta: {
+  configured: boolean;
+  attempted: boolean;
+  delivered: boolean;
+  sentAt?: string;
+}) {
+  return {
+    configured: meta.configured,
+    attempted: meta.attempted,
+    delivered: meta.delivered,
+    ...(meta.sentAt ? { sentAt: meta.sentAt } : {}),
+  };
+}
+
+function toPublicRfqRecord(entry: PersistedRfqEntry) {
+  return {
+    quoteId: entry.quoteId,
+    idempotencyKey: entry.idempotencyKey,
+    payloadHash: entry.payloadHash,
+    storefrontId: entry.storefrontId,
+    storefrontCode: entry.storefrontCode,
+    brand: entry.brand,
+    status: entry.status,
+    createdAt: entry.createdAt || entry.persistedAt,
+    persistedAt: entry.persistedAt,
+    updatedAt: entry.updatedAt,
+    emailDelivery: buildPublicEmailDeliveryMeta({
+      configured: Boolean(entry.emailDelivery?.configured),
+      attempted: Boolean(entry.emailDelivery?.attempted),
+      delivered: Boolean(entry.emailDelivery?.delivered),
+      sentAt: entry.emailDelivery?.sentAt,
+    }),
+    payload: entry.payload,
+  };
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -489,22 +532,24 @@ export async function processRfqSubmission(
   const payloadHash = computeCanonicalPayloadHash(canonicalPayload);
   const storageInfo = getStorageBackendInfo();
   const dispatchEmail = deps.sendEmail ?? sendRfqEmail;
+  const storefrontId = storefrontMeta.id as SupplierStorefrontId;
+  const supplierPilotReady = deps.isSupplierPilotReady
+    ? deps.isSupplierPilotReady(storefrontId)
+    : checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS[storefrontId]).isPilotReady;
+  const routingMode = supplierPilotReady ? 'pilot-ready' : 'demo';
 
   try {
     return await withIdempotencyLock(idempotencyKey, async () => {
       let existing: PersistedRfqEntry | null = null;
       try {
         existing = await findRfqByIdempotencyKey(idempotencyKey);
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Idempotency store read failed.';
+      } catch {
         return {
           httpStatus: 503,
           body: {
             ok: false,
             code: 'STORAGE_ERROR' satisfies RfqOutcomeCode,
-            error: `Durable idempotency lookup failed (${msg}). No email was sent.`,
-            storageBackend: storageInfo.backend,
-            storageDurable: storageInfo.durable,
+            error: 'Durable RFQ intake storage lookup failed. No supplier email was sent.',
           },
         };
       }
@@ -524,6 +569,12 @@ export async function processRfqSubmission(
 
         if (existing.status === 'delivered' && existing.emailDelivery?.delivered) {
           const createdTimestamp = existing.createdAt || existing.persistedAt;
+          const publicEmailDelivery = buildPublicEmailDeliveryMeta({
+            configured: true,
+            attempted: true,
+            delivered: true,
+            sentAt: existing.emailDelivery.sentAt,
+          });
           return {
             httpStatus: 200,
             body: {
@@ -534,14 +585,15 @@ export async function processRfqSubmission(
               createdAt: createdTimestamp,
               persistedAt: existing.persistedAt,
               status: existing.status,
-              storageBackend: storageInfo.backend,
-              storageDurable: storageInfo.durable,
-              externalDeliveryConfigured: true,
-              emailDelivery: existing.emailDelivery,
-              record: {
+              routingMode,
+              supplierConfigurationStatus: routingMode,
+              supplierPilotReady,
+              externalDeliveryConfigured: supplierPilotReady,
+              emailDelivery: publicEmailDelivery,
+              record: toPublicRfqRecord({
                 ...existing,
                 createdAt: createdTimestamp,
-              },
+              }),
             },
           };
         }
@@ -558,25 +610,28 @@ export async function processRfqSubmission(
       };
 
       const emailConfig = getEmailRoutingConfig(storefrontMeta.id);
-      const combinedMissingConfig = [
-        ...emailConfig.missingConfig,
-        ...storageInfo.missingConfig,
-      ];
 
       if (!emailConfig.configured || !storageInfo.durable) {
-        const reasons: string[] = [];
+        const internalReasons: string[] = [];
         if (!emailConfig.configured) {
-          reasons.push(`Email routing missing: ${emailConfig.missingConfig.join(', ')}`);
+          internalReasons.push(`Email routing missing: ${emailConfig.missingConfig.join(', ')}`);
         }
         if (!storageInfo.durable) {
-          reasons.push(`Durable idempotency storage missing: ${storageInfo.missingConfig.join(', ')}`);
+          internalReasons.push(`Durable idempotency storage missing: ${storageInfo.missingConfig.join(', ')}`);
         }
-        const configErrorMessage = `RFQ configuration incomplete. ${reasons.join('; ')}.`;
+        const internalConfigMessage = `RFQ configuration incomplete. ${internalReasons.join('; ')}.`;
+        const publicConfigMessage =
+          !emailConfig.configured && !storageInfo.durable
+            ? 'RFQ submission could not be completed because server-side supplier routing and durable intake storage are not configured.'
+            : !emailConfig.configured
+              ? 'RFQ submission could not be completed because server-side supplier routing is not configured.'
+              : 'RFQ submission could not be completed because durable intake storage is not configured.';
+
         const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
           configured: emailConfig.configured,
           attempted: false,
           delivered: false,
-          error: configErrorMessage,
+          error: internalConfigMessage,
           missingConfig: emailConfig.missingConfig,
         };
         const entry: PersistedRfqEntry = {
@@ -602,15 +657,19 @@ export async function processRfqSubmission(
           body: {
             ok: false,
             code: 'CONFIGURATION_ERROR' satisfies RfqOutcomeCode,
-            error: configErrorMessage,
-            missingConfig: combinedMissingConfig,
-            missingEmailConfig: emailConfig.missingConfig,
-            missingStorageConfig: storageInfo.missingConfig,
+            error: publicConfigMessage,
+            routingConfigured: emailConfig.configured,
+            storageConfigured: storageInfo.durable,
+            routingMode,
+            supplierConfigurationStatus: routingMode,
+            supplierPilotReady,
             quoteId: recordPreserved ? quoteId : undefined,
             recordPreserved,
-            storageBackend: storageInfo.backend,
-            storageDurable: storageInfo.durable,
-            emailDelivery: emailDeliveryMeta,
+            emailDelivery: buildPublicEmailDeliveryMeta({
+              configured: emailConfig.configured,
+              attempted: false,
+              delivered: false,
+            }),
           },
         };
       }
@@ -657,6 +716,12 @@ export async function processRfqSubmission(
         };
 
         const recordPreserved = await saveRfqEntry(entry).catch(() => false);
+        const publicEmailDelivery = buildPublicEmailDeliveryMeta({
+          configured: true,
+          attempted: true,
+          delivered: true,
+          sentAt: delivery.sentAt,
+        });
 
         return {
           httpStatus: 201,
@@ -669,11 +734,12 @@ export async function processRfqSubmission(
             persistedAt,
             status: entry.status,
             recordPreserved,
-            storageBackend: storageInfo.backend,
-            storageDurable: storageInfo.durable,
-            externalDeliveryConfigured: true,
-            emailDelivery: emailDeliveryMeta,
-            record: entry,
+            routingMode,
+            supplierConfigurationStatus: routingMode,
+            supplierPilotReady,
+            externalDeliveryConfigured: supplierPilotReady,
+            emailDelivery: publicEmailDelivery,
+            record: toPublicRfqRecord(entry),
           },
         };
       } catch (err) {
@@ -707,12 +773,19 @@ export async function processRfqSubmission(
           body: {
             ok: false,
             code: (isTimeout ? 'PROVIDER_TIMEOUT' : 'PROVIDER_ERROR') satisfies RfqOutcomeCode,
-            error: `RFQ email delivery failed: ${msg}`,
+            error: isTimeout
+              ? 'RFQ intake delivery timed out before provider acceptance was confirmed.'
+              : 'RFQ intake delivery failed before provider acceptance was confirmed.',
             quoteId: recordPreserved ? quoteId : undefined,
             recordPreserved,
-            storageBackend: storageInfo.backend,
-            storageDurable: storageInfo.durable,
-            emailDelivery: emailDeliveryMeta,
+            routingMode,
+            supplierConfigurationStatus: routingMode,
+            supplierPilotReady,
+            emailDelivery: buildPublicEmailDeliveryMeta({
+              configured: true,
+              attempted: true,
+              delivered: false,
+            }),
           },
         };
       }

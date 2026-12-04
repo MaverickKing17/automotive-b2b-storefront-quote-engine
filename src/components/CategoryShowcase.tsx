@@ -68,7 +68,7 @@ export const TrustPillarsStrip: React.FC<{
           <div
             key={pillar.title}
             style={{ borderColor: stripBorder }}
-            className="flex items-center md:justify-center gap-3.5 px-6 py-4"
+            className="min-w-0 flex items-center md:justify-center gap-3.5 px-4 sm:px-6 py-4"
           >
             <div
               style={{
@@ -79,11 +79,17 @@ export const TrustPillarsStrip: React.FC<{
             >
               <PillarIcon icon={pillar.icon} color={iconColor} />
             </div>
-            <div>
-              <div style={{ color: theme.textPrimary }} className="text-sm font-semibold leading-snug">
+            <div className="min-w-0">
+              <div
+                style={{ color: theme.textPrimary }}
+                className="text-sm font-semibold leading-snug break-words"
+              >
                 {pillar.title}
               </div>
-              <div style={{ color: theme.textSecondary }} className="text-xs mt-0.5">
+              <div
+                style={{ color: theme.textSecondary }}
+                className="text-xs mt-0.5 leading-relaxed break-words"
+              >
                 {pillar.subtitle}
               </div>
             </div>

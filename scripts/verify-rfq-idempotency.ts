@@ -241,9 +241,12 @@ async function main() {
     assert.match(String(body1.quoteId), /^RFQ-AST-\d{6}$/);
     assert.ok(typeof body1.createdAt === 'string' && body1.createdAt.length > 0);
     const delivery1 = body1.emailDelivery as Record<string, unknown>;
-    assert.equal(delivery1.provider, 'test-capture');
     assert.equal(delivery1.delivered, true);
-    assert.ok(typeof delivery1.messageId === 'string' && delivery1.messageId.length > 0);
+    assert.equal(delivery1.provider, undefined);
+    assert.equal(delivery1.recipientMasked, undefined);
+    assert.equal(delivery1.messageId, undefined);
+    assert.equal(body1.storageBackend, undefined);
+    assert.equal(body1.routingMode, 'demo');
 
     // 2b. Exact duplicate replay (same key + semantic payload, different client timestamp)
     const res2 = await fetch(`${baseUrl}/api/rfq`, {
@@ -259,7 +262,9 @@ async function main() {
     assert.equal(body2.quoteId, body1.quoteId);
     assert.equal(body2.createdAt, body1.createdAt);
     const delivery2 = body2.emailDelivery as Record<string, unknown>;
-    assert.equal(delivery2.messageId, delivery1.messageId);
+    assert.equal(delivery2.delivered, true);
+    assert.equal(delivery2.messageId, undefined);
+    assert.equal(delivery2.sentAt, delivery1.sentAt);
 
     // 2c. Conflict check (same key, changed quantity 50 -> 51)
     const resConflict = await fetch(`${baseUrl}/api/rfq`, {
@@ -287,7 +292,11 @@ async function main() {
     assert.equal(evidenceJson.storedRecordCount, 1);
     assert.equal(evidenceJson.providerSendCount, 1);
     assert.equal(evidenceJson.records[0].quoteId, body1.quoteId);
-    assert.equal(evidenceJson.records[0].providerMessageId, delivery1.messageId);
+    assert.equal(evidenceJson.records[0].provider, 'test-capture');
+    assert.ok(
+      typeof evidenceJson.records[0].providerMessageId === 'string' &&
+        String(evidenceJson.records[0].providerMessageId).length > 0
+    );
 
     // 2e. Concurrent double-POST race for a fresh key
     const keyRace = `rfq-draft-astrateq-${crypto.randomUUID()}`;
@@ -349,8 +358,10 @@ async function main() {
     const vStatuses = [vRes1.status, vRes2.status].sort();
     assert.deepEqual(vStatuses, [200, 201]);
     assert.equal(vRes1.json.quoteId, vRes2.json.quoteId);
-    assert.equal(vRes1.json.storageBackend, 'upstash-redis');
-    assert.equal(vRes1.json.storageDurable, true);
+    assert.equal(vRes1.json.storageBackend, undefined);
+    assert.equal(vRes1.json.routingMode, 'demo');
+    assert.equal((vRes1.json.emailDelivery as Record<string, unknown>).recipientMasked, undefined);
+    assert.equal((vRes1.json.emailDelivery as Record<string, unknown>).provider, undefined);
 
     const vReplay = await invokeVercelHandler(vercelHandler, redisPayload);
     assert.equal(vReplay.status, 200);
@@ -404,7 +415,7 @@ async function main() {
             replayStatus: res2.status,
             replayCode: body2.code,
             sameQuoteId: body1.quoteId === body2.quoteId,
-            sameMessageId: delivery1.messageId === delivery2.messageId,
+            sameSentAt: delivery1.sentAt === delivery2.sentAt,
             conflictStatus: resConflict.status,
             conflictCode: bodyConflict.code,
             storedRecordCount: evidenceJson.storedRecordCount,
@@ -414,7 +425,6 @@ async function main() {
             concurrentRaceProviderSends: raceEvidence.providerSendCount,
           },
           vercelUpstashRedis: {
-            storageBackend: vRes1.json.storageBackend,
             concurrentStatuses: vStatuses,
             replayStatus: vReplay.status,
             replayCode: vReplay.json.code,
@@ -422,7 +432,7 @@ async function main() {
             conflictCode: vConflict.json.code,
             redisIdempKeyCount: idempKeysInRedis.length,
             providerSendCount: getTestCapturedEmails().length,
-            recipientMasked: (vRes1.json.emailDelivery as Record<string, unknown>).recipientMasked,
+            publicResponseRedacted: true,
           },
           secretsRedacted: true,
         },

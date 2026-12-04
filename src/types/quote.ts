@@ -79,12 +79,11 @@ export interface SubmittedRfqRecord {
   quoteId?: string;
   idempotencyKey: string;
   submittedAt: string;
-  mode: 'backend-api' | 'email-routed' | 'webhook';
+  mode: 'demo-intake' | 'email-routed' | 'webhook' | 'backend-api';
+  routingMode?: 'demo' | 'pilot-ready';
   deliveryStatus: string;
   externalDeliveryConfigured: boolean;
   emailDelivered?: boolean;
-  emailRecipient?: string;
-  missingEmailConfig?: string[];
   payload: Record<string, unknown>;
 }
 
