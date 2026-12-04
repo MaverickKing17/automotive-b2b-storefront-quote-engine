@@ -30,6 +30,19 @@ import {
   type StorefrontTheme,
 } from '../data/storefronts';
 import { checkSupplierConfigurationCompleteness } from '../data/supplierConfig';
+import {
+  isValidPowerSourceValue,
+  parsePositiveWholeNumber,
+  validateContactFields,
+  validateManualVehicleInput,
+  validateSingleContactField,
+  validateStep1State,
+  type ContactField,
+  type ContactFieldErrors,
+  type ManualVehicleErrors,
+  type ManualVehicleField,
+  type Step1FocusTarget,
+} from '../utils/rfqValidation';
 import type {
   ContactDetails,
   DeploymentAnswers,
@@ -40,6 +53,10 @@ import type {
   VehicleGroup,
   VehicleSelection,
 } from '../types/quote';
+
+type DrawerFocusTarget =
+  | Step1FocusTarget
+  | { type: 'contact'; field: ContactField };
 
 function getFitmentBadgeStyles(status: FitmentStatus, theme: StorefrontTheme) {
   if (status === 'verified') {
@@ -129,26 +146,34 @@ function formatSubmittedSummary(
 const LineItemQuantityInput: React.FC<{
   sku: string;
   quantity: number;
-  onCommitQuantity: (nextQty: number) => void;
+  draftValue?: string;
+  error?: string;
+  inputRef?: (el: HTMLInputElement | null) => void;
+  onDraftChange: (rawValue: string) => void;
+  onDraftBlur: () => void;
   style: React.CSSProperties;
-}> = ({ sku, quantity, onCommitQuantity, style }) => {
-  const [isFocused, setIsFocused] = useState(false);
-  const [draft, setDraft] = useState(String(quantity));
-
-  const displayedValue = isFocused ? draft : String(quantity);
+}> = ({
+  sku,
+  quantity,
+  draftValue,
+  error,
+  inputRef,
+  onDraftChange,
+  onDraftBlur,
+  style,
+}) => {
+  const displayedValue = draftValue !== undefined ? draftValue : String(quantity);
 
   return (
     <input
+      ref={inputRef}
       type="text"
       inputMode="numeric"
-      pattern="[0-9]*"
       aria-label={`Quantity for ${sku}`}
+      aria-invalid={Boolean(error)}
+      aria-describedby={error ? `line-qty-error-${sku}` : undefined}
       data-testid={`qty-input-${sku}`}
       value={displayedValue}
-      onFocus={() => {
-        setIsFocused(true);
-        setDraft(String(quantity));
-      }}
       onKeyDown={(e) => {
         if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
           e.preventDefault();
@@ -156,29 +181,8 @@ const LineItemQuantityInput: React.FC<{
           e.currentTarget.blur();
         }
       }}
-      onChange={(e) => {
-        const digitsOnly = e.target.value.replace(/\D/g, '');
-        setDraft(digitsOnly);
-        if (digitsOnly.length > 0) {
-          const parsed = Number.parseInt(digitsOnly, 10);
-          if (Number.isInteger(parsed) && parsed >= 1 && parsed !== quantity) {
-            onCommitQuantity(Math.min(100000, parsed));
-          }
-        }
-      }}
-      onBlur={() => {
-        setIsFocused(false);
-        const parsed = Number.parseInt(draft, 10);
-        if (Number.isInteger(parsed) && parsed >= 1) {
-          const clamped = Math.min(100000, parsed);
-          if (clamped !== quantity) {
-            onCommitQuantity(clamped);
-          }
-          setDraft(String(clamped));
-        } else {
-          setDraft(String(quantity));
-        }
-      }}
+      onChange={(e) => onDraftChange(e.target.value)}
+      onBlur={onDraftBlur}
       style={style}
       className="w-16 h-10 bg-transparent text-center text-sm font-mono-tech border-x"
     />
@@ -233,13 +237,44 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   const [manualMake, setManualMake] = useState('');
   const [manualModel, setManualModel] = useState('');
   const [manualClass, setManualClass] = useState('');
-  const [manualQty, setManualQty] = useState(1);
+  const [manualQtyDraft, setManualQtyDraft] = useState('1');
+  const [manualFieldErrors, setManualFieldErrors] = useState<ManualVehicleErrors>({});
+
+  const [lineQtyDrafts, setLineQtyDrafts] = useState<Record<string, string>>({});
+  const [lineQtyErrors, setLineQtyErrors] = useState<Record<string, string>>({});
+  const [groupCountDrafts, setGroupCountDrafts] = useState<Record<string, string>>({});
+  const [groupCountErrors, setGroupCountErrors] = useState<Record<string, string>>({});
+  const [groupPowerErrors, setGroupPowerErrors] = useState<Record<string, string>>({});
+  const [groupCompletenessErrors, setGroupCompletenessErrors] = useState<Record<string, string>>({});
+
   const [step1Error, setStep1Error] = useState<string | null>(null);
+  const [step2FieldErrors, setStep2FieldErrors] = useState<ContactFieldErrors>({});
   const [step2Error, setStep2Error] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<{
+    target: DrawerFocusTarget;
+    nonce: number;
+  } | null>(null);
 
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const lineQtyRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const manualYearRef = useRef<HTMLSelectElement | null>(null);
+  const manualMakeRef = useRef<HTMLSelectElement | null>(null);
+  const manualModelRef = useRef<HTMLSelectElement | null>(null);
+  const manualClassRef = useRef<HTMLSelectElement | null>(null);
+  const manualQtyRef = useRef<HTMLInputElement | null>(null);
+  const addManualVehicleBtnRef = useRef<HTMLButtonElement | null>(null);
+  const groupCountRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const groupPowerRefs = useRef<Record<string, HTMLSelectElement | null>>({});
+  const contactNameRef = useRef<HTMLInputElement | null>(null);
+  const contactCompanyRef = useRef<HTMLInputElement | null>(null);
+  const contactEmailRef = useRef<HTMLInputElement | null>(null);
+  const contactPhoneRef = useRef<HTMLInputElement | null>(null);
+
+  const requestFocus = (target: DrawerFocusTarget) => {
+    setPendingFocus((prev) => ({ target, nonce: (prev?.nonce ?? 0) + 1 }));
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -258,6 +293,60 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   useEffect(() => {
     setSubmitError(null);
   }, [storefront.id, quoteState.idempotencyKey]);
+
+  useEffect(() => {
+    setLineQtyDrafts({});
+    setLineQtyErrors({});
+    setGroupCountDrafts({});
+    setGroupCountErrors({});
+    setGroupPowerErrors({});
+    setGroupCompletenessErrors({});
+    setManualFieldErrors({});
+    setStep1Error(null);
+    setStep2FieldErrors({});
+    setStep2Error(null);
+  }, [storefront.id]);
+
+  useEffect(() => {
+    if (!isOpen || !pendingFocus) return;
+    const { target } = pendingFocus;
+    let element: HTMLElement | null = null;
+
+    if (target.type === 'line-qty') {
+      element = lineQtyRefs.current[target.sku] ?? null;
+    } else if (target.type === 'manual') {
+      const manualMap: Record<ManualVehicleField, HTMLElement | null> = {
+        year: manualYearRef.current,
+        make: manualMakeRef.current,
+        model: manualModelRef.current,
+        vehicleClass: manualClassRef.current,
+        qty: manualQtyRef.current,
+      };
+      element = manualMap[target.field] ?? null;
+    } else if (target.type === 'group-count') {
+      element = groupCountRefs.current[target.groupId] ?? null;
+    } else if (target.type === 'group-power') {
+      element = groupPowerRefs.current[target.groupId] ?? null;
+    } else if (target.type === 'add-manual-vehicle-btn') {
+      element = addManualVehicleBtnRef.current;
+    } else if (target.type === 'contact') {
+      const contactMap: Record<ContactField, HTMLElement | null> = {
+        fullName: contactNameRef.current,
+        companyName: contactCompanyRef.current,
+        workEmail: contactEmailRef.current,
+        phone: contactPhoneRef.current,
+      };
+      element = contactMap[target.field] ?? null;
+    }
+
+    if (element) {
+      if (typeof element.scrollIntoView === 'function') {
+        element.scrollIntoView({ block: 'nearest' });
+      }
+      element.focus();
+      setPendingFocus(null);
+    }
+  }, [isOpen, pendingFocus, quoteState.currentStep, showManualVehicleForm]);
 
   if (!isOpen) return null;
 
@@ -301,8 +390,23 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
   const handleManualVehicleAdd = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!manualYear || !manualMake || !manualModel || !manualClass) return;
-    const safeQty = Math.max(1, Math.floor(manualQty) || 1);
+    const check = validateManualVehicleInput({
+      year: manualYear,
+      make: manualMake,
+      model: manualModel,
+      vehicleClass: manualClass,
+      qtyDraft: manualQtyDraft,
+    });
+
+    if (check.hasErrors || check.parsedQty === null) {
+      setManualFieldErrors(check.errors);
+      setStep1Error('Complete all required vehicle group fields before adding.');
+      if (check.firstErrorField) {
+        requestFocus({ type: 'manual', field: check.firstErrorField });
+      }
+      return;
+    }
+
     onAddVehicleGroup(
       {
         year: manualYear,
@@ -311,63 +415,98 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         vehicleClass: manualClass,
       },
       'manual',
-      safeQty
+      check.parsedQty
     );
     setManualYear('');
     setManualMake('');
     setManualModel('');
     setManualClass('');
-    setManualQty(1);
+    setManualQtyDraft('1');
+    setManualFieldErrors({});
     setShowManualVehicleForm(false);
     setStep1Error(null);
   };
 
   const handleStep1Continue = () => {
-    setStep1Error(null);
+    const validation = validateStep1State({
+      lineItems,
+      lineQtyDrafts,
+      vehicleGroups,
+      groupCountDrafts,
+      installationRequested,
+      manualForm: {
+        open: showManualVehicleForm,
+        year: manualYear,
+        make: manualMake,
+        model: manualModel,
+        vehicleClass: manualClass,
+        qtyDraft: manualQtyDraft,
+      },
+    });
 
-    if (lineItems.length === 0 && vehicleGroups.length === 0 && !installationRequested) {
-      setStep1Error('Add at least one hardware item or vehicle group before continuing.');
-      return;
-    }
+    setLineQtyErrors(validation.lineQtyErrors);
+    setGroupCountErrors(validation.groupCountErrors);
+    setGroupPowerErrors(validation.groupPowerErrors);
+    setGroupCompletenessErrors(validation.groupCompletenessErrors);
+    setManualFieldErrors(validation.manualErrors);
+    setStep1Error(validation.bannerError);
 
-    const missingPowerGroup = vehicleGroups.find((g) => !g.powerSource);
-    if (missingPowerGroup) {
-      setStep1Error(
-        `Select the required Vehicle power source for ${missingPowerGroup.year} ${missingPowerGroup.make} ${missingPowerGroup.model}.`
-      );
+    if (validation.hasErrors) {
+      if (validation.firstFocusTarget) {
+        requestFocus(validation.firstFocusTarget);
+      }
       return;
     }
 
     onSetStep(2);
   };
 
+  const handleContactFieldChange = (field: ContactField, value: string) => {
+    onUpdateContact({ [field]: value });
+    if (step2FieldErrors[field]) {
+      const nextErr = validateSingleContactField(field, value);
+      setStep2FieldErrors((prev) => {
+        const next = { ...prev };
+        if (nextErr) {
+          next[field] = nextErr;
+        } else {
+          delete next[field];
+        }
+        return next;
+      });
+      setStep2Error(null);
+    }
+  };
+
+  const handleContactFieldBlur = (field: ContactField, value: string) => {
+    if (step2FieldErrors[field] || value.trim().length > 0) {
+      const nextErr = validateSingleContactField(field, value);
+      setStep2FieldErrors((prev) => {
+        const next = { ...prev };
+        if (nextErr) {
+          next[field] = nextErr;
+        } else {
+          delete next[field];
+        }
+        return next;
+      });
+    }
+  };
+
   const handleStep2Continue = (e: React.FormEvent) => {
     e.preventDefault();
+    const validation = validateContactFields(contact);
+    setStep2FieldErrors(validation.errors);
+
+    if (validation.hasErrors) {
+      setStep2Error('Fix the highlighted contact fields above before continuing.');
+      if (validation.firstErrorField) {
+        requestFocus({ type: 'contact', field: validation.firstErrorField });
+      }
+      return;
+    }
+
     setStep2Error(null);
-
-    const fullName = contact.fullName.trim();
-    const companyName = contact.companyName.trim();
-    const workEmail = contact.workEmail.trim();
-    const phone = contact.phone.trim();
-
-    if (!fullName || !companyName || !workEmail || !phone) {
-      setStep2Error(
-        'All required contact fields (Full name, Company name, Work email, and Phone) must be completed.'
-      );
-      return;
-    }
-
-    const emailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(workEmail);
-    if (!emailValid) {
-      setStep2Error('Enter a valid business email address.');
-      return;
-    }
-
-    if (phone.replace(/\D/g, '').length < 7) {
-      setStep2Error('Enter a valid telephone number (at least 7 digits).');
-      return;
-    }
-
     onSetStep(3);
   };
 
@@ -375,44 +514,50 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     if (isSubmitting) return;
     setSubmitError(null);
 
-    if (lineItems.length === 0 && vehicleGroups.length === 0 && !installationRequested) {
+    const step1Check = validateStep1State({
+      lineItems,
+      lineQtyDrafts,
+      vehicleGroups,
+      groupCountDrafts,
+      installationRequested,
+      manualForm: {
+        open: showManualVehicleForm,
+        year: manualYear,
+        make: manualMake,
+        model: manualModel,
+        vehicleClass: manualClass,
+        qtyDraft: manualQtyDraft,
+      },
+    });
+
+    if (step1Check.hasErrors) {
+      setLineQtyErrors(step1Check.lineQtyErrors);
+      setGroupCountErrors(step1Check.groupCountErrors);
+      setGroupPowerErrors(step1Check.groupPowerErrors);
+      setGroupCompletenessErrors(step1Check.groupCompletenessErrors);
+      setManualFieldErrors(step1Check.manualErrors);
+      setStep1Error(step1Check.bannerError);
       setSubmitError(
-        'Cannot submit an empty RFQ. Add at least one hardware item or vehicle group in Step 1. Your entered data has been preserved.'
+        `${step1Check.bannerError || 'Complete required deployment and vehicle fields before submitting.'} Your entered data has been preserved.`
       );
+      onSetStep(1);
+      if (step1Check.firstFocusTarget) {
+        requestFocus(step1Check.firstFocusTarget);
+      }
       return;
     }
 
-    const missingPowerGroup = vehicleGroups.find((g) => !g.powerSource);
-    if (missingPowerGroup) {
+    const contactCheck = validateContactFields(contact);
+    if (contactCheck.hasErrors) {
+      setStep2FieldErrors(contactCheck.errors);
+      setStep2Error('Fix the highlighted contact fields above before submitting.');
       setSubmitError(
-        `Select the required power source for ${missingPowerGroup.year} ${missingPowerGroup.make} ${missingPowerGroup.model} before submitting. Your entered data has been preserved.`
+        'Complete all required procurement contact fields correctly before submitting. Your entered data has been preserved.'
       );
-      return;
-    }
-
-    const trimmedName = contact.fullName.trim();
-    const trimmedCompany = contact.companyName.trim();
-    const trimmedEmail = contact.workEmail.trim();
-    const trimmedPhone = contact.phone.trim();
-
-    if (!trimmedName || !trimmedCompany || !trimmedEmail || !trimmedPhone) {
-      setSubmitError(
-        'Complete all required contact fields (Full name, Company name, Work email, and Phone) before submitting. Your entered data has been preserved.'
-      );
-      return;
-    }
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setSubmitError(
-        'Enter a valid business email address before submitting. Your entered data has been preserved.'
-      );
-      return;
-    }
-
-    if (trimmedPhone.replace(/\D/g, '').length < 7) {
-      setSubmitError(
-        'Enter a valid telephone number (at least 7 digits) before submitting. Your entered data has been preserved.'
-      );
+      onSetStep(2);
+      if (contactCheck.firstErrorField) {
+        requestFocus({ type: 'contact', field: contactCheck.firstErrorField });
+      }
       return;
     }
 
@@ -630,6 +775,16 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   };
 
   const handleStartNewQuote = () => {
+    setLineQtyDrafts({});
+    setLineQtyErrors({});
+    setGroupCountDrafts({});
+    setGroupCountErrors({});
+    setGroupPowerErrors({});
+    setGroupCompletenessErrors({});
+    setManualFieldErrors({});
+    setStep1Error(null);
+    setStep2FieldErrors({});
+    setStep2Error(null);
     setSubmitError(null);
     onResetQuote();
   };
@@ -1040,7 +1195,21 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => onRemoveLineItem(item.sku)}
+                                  onClick={() => {
+                                    setLineQtyDrafts((prev) => {
+                                      if (!(item.sku in prev)) return prev;
+                                      const next = { ...prev };
+                                      delete next[item.sku];
+                                      return next;
+                                    });
+                                    setLineQtyErrors((prev) => {
+                                      if (!(item.sku in prev)) return prev;
+                                      const next = { ...prev };
+                                      delete next[item.sku];
+                                      return next;
+                                    });
+                                    onRemoveLineItem(item.sku);
+                                  }}
                                   aria-label={`Remove ${product.sku}`}
                                   style={{ color: theme.textMuted }}
                                   className="inline-flex items-center justify-center w-9 h-9 -mr-1 -mt-1 cursor-pointer hover:opacity-80 shrink-0"
@@ -1063,74 +1232,172 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                 </div>
                               )}
 
-                              <div className="flex flex-wrap items-center justify-between gap-4 pt-1">
-                                <div
-                                  style={{
-                                    backgroundColor: theme.bgInput,
-                                    borderColor: theme.borderStrong,
-                                  }}
-                                  className="inline-flex items-center border"
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onUpdateQuantity(item.sku, Math.max(1, item.quantity - 1));
-                                    }}
-                                    aria-label={`Decrease quantity of ${product.sku}`}
-                                    style={{ color: theme.textSecondary }}
-                                    className="w-10 h-10 flex items-center justify-center cursor-pointer"
-                                  >
-                                    <Minus className="w-3.5 h-3.5" />
-                                  </button>
-                                  <LineItemQuantityInput
-                                    sku={product.sku}
-                                    quantity={item.quantity}
-                                    onCommitQuantity={(nextQty) =>
-                                      onUpdateQuantity(item.sku, nextQty)
-                                    }
+                              <div className="space-y-1.5 pt-1">
+                                <div className="flex flex-wrap items-center justify-between gap-4">
+                                  <div
                                     style={{
-                                      borderColor: theme.borderStrong,
-                                      color: theme.textPrimary,
+                                      backgroundColor: theme.bgInput,
+                                      borderColor: lineQtyErrors[item.sku]
+                                        ? theme.badgeWarnBorder
+                                        : theme.borderStrong,
                                     }}
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onUpdateQuantity(item.sku, item.quantity + 1);
-                                    }}
-                                    aria-label={`Increase quantity of ${product.sku}`}
-                                    data-testid={`qty-inc-${item.sku}`}
-                                    style={{ color: theme.textSecondary }}
-                                    className="w-10 h-10 flex items-center justify-center cursor-pointer"
+                                    className="inline-flex items-center border"
                                   >
-                                    <Plus className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-
-                                <div className="text-right font-mono-tech">
-                                  {isFormalQuote ? (
-                                    <div
-                                      style={{ color: theme.badgeWarnText }}
-                                      className="text-xs font-semibold"
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const nextQty = Math.max(1, item.quantity - 1);
+                                        setLineQtyDrafts((prev) => {
+                                          if (!(item.sku in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[item.sku];
+                                          return next;
+                                        });
+                                        setLineQtyErrors((prev) => {
+                                          if (!(item.sku in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[item.sku];
+                                          return next;
+                                        });
+                                        onUpdateQuantity(item.sku, nextQty);
+                                      }}
+                                      aria-label={`Decrease quantity of ${product.sku}`}
+                                      style={{ color: theme.textSecondary }}
+                                      className="w-10 h-10 flex items-center justify-center cursor-pointer"
                                     >
-                                      {activeTier.formalQuoteText}
-                                    </div>
-                                  ) : (
-                                    <>
-                                      <div style={{ color: theme.textSecondary }} className="text-xs">
-                                        {formatCad(activeTier.unitPrice!)} / {product.unitLabel}
-                                      </div>
+                                      <Minus className="w-3.5 h-3.5" />
+                                    </button>
+                                    <LineItemQuantityInput
+                                      sku={product.sku}
+                                      quantity={item.quantity}
+                                      draftValue={lineQtyDrafts[item.sku]}
+                                      error={lineQtyErrors[item.sku]}
+                                      inputRef={(el) => {
+                                        lineQtyRefs.current[item.sku] = el;
+                                      }}
+                                      onDraftChange={(raw) => {
+                                        setLineQtyDrafts((prev) => ({
+                                          ...prev,
+                                          [item.sku]: raw,
+                                        }));
+                                        const check = parsePositiveWholeNumber(raw, 'hardware');
+                                        if (check.valid) {
+                                          setLineQtyErrors((prev) => {
+                                            if (!(item.sku in prev)) return prev;
+                                            const next = { ...prev };
+                                            delete next[item.sku];
+                                            return next;
+                                          });
+                                          setStep1Error(null);
+                                          if (check.value !== item.quantity) {
+                                            onUpdateQuantity(item.sku, check.value);
+                                          }
+                                        } else {
+                                          setLineQtyErrors((prev) => ({
+                                            ...prev,
+                                            [item.sku]: check.error,
+                                          }));
+                                        }
+                                      }}
+                                      onDraftBlur={() => {
+                                        const currentRaw =
+                                          lineQtyDrafts[item.sku] !== undefined
+                                            ? lineQtyDrafts[item.sku]
+                                            : String(item.quantity);
+                                        const check = parsePositiveWholeNumber(currentRaw, 'hardware');
+                                        if (check.valid) {
+                                          if (check.value !== item.quantity) {
+                                            onUpdateQuantity(item.sku, check.value);
+                                          }
+                                          setLineQtyDrafts((prev) => {
+                                            if (!(item.sku in prev)) return prev;
+                                            const next = { ...prev };
+                                            delete next[item.sku];
+                                            return next;
+                                          });
+                                          setLineQtyErrors((prev) => {
+                                            if (!(item.sku in prev)) return prev;
+                                            const next = { ...prev };
+                                            delete next[item.sku];
+                                            return next;
+                                          });
+                                        } else {
+                                          setLineQtyErrors((prev) => ({
+                                            ...prev,
+                                            [item.sku]: check.error,
+                                          }));
+                                        }
+                                      }}
+                                      style={{
+                                        borderColor: lineQtyErrors[item.sku]
+                                          ? theme.badgeWarnBorder
+                                          : theme.borderStrong,
+                                        color: theme.textPrimary,
+                                      }}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        const nextQty = Math.min(100000, item.quantity + 1);
+                                        setLineQtyDrafts((prev) => {
+                                          if (!(item.sku in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[item.sku];
+                                          return next;
+                                        });
+                                        setLineQtyErrors((prev) => {
+                                          if (!(item.sku in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[item.sku];
+                                          return next;
+                                        });
+                                        onUpdateQuantity(item.sku, nextQty);
+                                      }}
+                                      aria-label={`Increase quantity of ${product.sku}`}
+                                      data-testid={`qty-inc-${item.sku}`}
+                                      style={{ color: theme.textSecondary }}
+                                      className="w-10 h-10 flex items-center justify-center cursor-pointer"
+                                    >
+                                      <Plus className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+
+                                  <div className="text-right font-mono-tech">
+                                    {isFormalQuote ? (
                                       <div
-                                        data-testid={`line-total-${item.sku}`}
-                                        className="text-sm font-bold mt-0.5"
+                                        style={{ color: theme.badgeWarnText }}
+                                        className="text-xs font-semibold"
                                       >
-                                        {formatCad(lineTotal!)}
+                                        {activeTier.formalQuoteText}
                                       </div>
-                                    </>
-                                  )}
+                                    ) : (
+                                      <>
+                                        <div style={{ color: theme.textSecondary }} className="text-xs">
+                                          {formatCad(activeTier.unitPrice!)} / {product.unitLabel}
+                                        </div>
+                                        <div
+                                          data-testid={`line-total-${item.sku}`}
+                                          className="text-sm font-bold mt-0.5"
+                                        >
+                                          {formatCad(lineTotal!)}
+                                        </div>
+                                      </>
+                                    )}
+                                  </div>
                                 </div>
+                                {lineQtyErrors[item.sku] && (
+                                  <p
+                                    id={`line-qty-error-${item.sku}`}
+                                    data-testid={`line-qty-error-${item.sku}`}
+                                    role="alert"
+                                    style={{ color: theme.badgeWarnText }}
+                                    className="text-[11px] font-medium"
+                                  >
+                                    {lineQtyErrors[item.sku]}
+                                  </p>
+                                )}
                               </div>
 
                               {/* Fitment Badge PER attached vehicle group */}
@@ -1323,8 +1590,19 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         Vehicle Groups ({vehicleGroups.length})
                       </h3>
                       <button
+                        ref={addManualVehicleBtnRef}
                         type="button"
-                        onClick={() => setShowManualVehicleForm((v) => !v)}
+                        data-testid="toggle-manual-vehicle-btn"
+                        onClick={() => {
+                          setShowManualVehicleForm((v) => {
+                            const next = !v;
+                            if (!next) {
+                              setManualFieldErrors({});
+                              setStep1Error(null);
+                            }
+                            return next;
+                          });
+                        }}
                         style={{ color: infoColor }}
                         className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline cursor-pointer"
                       >
@@ -1335,7 +1613,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
                     {showManualVehicleForm && (
                       <form
+                        noValidate
                         onSubmit={handleManualVehicleAdd}
+                        data-testid="manual-vehicle-form"
                         style={{
                           backgroundColor: theme.bgElevated,
                           borderColor: theme.borderStrong,
@@ -1349,95 +1629,265 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           Add Manual Vehicle Group
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <select
-                            value={manualYear}
-                            onChange={(e) => setManualYear(e.target.value)}
-                            aria-label="Manual vehicle year"
-                            style={inputStyle}
-                            className="h-10 rounded-xs border px-2.5 text-xs"
-                          >
-                            <option value="">Year</option>
-                            {clientConfig.fitmentOptions.years.map((y) => (
-                              <option key={y} value={y}>
-                                {y}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={manualMake}
-                            onChange={(e) => {
-                              setManualMake(e.target.value);
-                              setManualModel('');
-                            }}
-                            aria-label="Manual vehicle make"
-                            style={inputStyle}
-                            className="h-10 rounded-xs border px-2.5 text-xs"
-                          >
-                            <option value="">Make</option>
-                            {clientConfig.fitmentOptions.makes.map((m) => (
-                              <option key={m} value={m}>
-                                {m}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={manualModel}
-                            onChange={(e) => setManualModel(e.target.value)}
-                            aria-label="Manual vehicle model"
-                            style={inputStyle}
-                            className="h-10 rounded-xs border px-2.5 text-xs"
-                          >
-                            <option value="">Model / chassis</option>
-                            {manualModels.map((mod) => (
-                              <option key={mod} value={mod}>
-                                {mod}
-                              </option>
-                            ))}
-                          </select>
-                          <select
-                            value={manualClass}
-                            onChange={(e) => setManualClass(e.target.value)}
-                            aria-label="Manual vehicle class"
-                            style={inputStyle}
-                            className="h-10 rounded-xs border px-2.5 text-xs"
-                          >
-                            <option value="">Vehicle class</option>
-                            {clientConfig.fitmentOptions.vehicleClasses.map((vc) => (
-                              <option key={vc} value={vc}>
-                                {vc}
-                              </option>
-                            ))}
-                          </select>
-                          <div className="sm:col-span-2 flex flex-wrap items-center gap-3">
-                            <label
-                              htmlFor="manual-vehicle-qty"
-                              style={{ color: theme.textSecondary }}
-                              className="text-[11px] font-mono-tech uppercase"
-                            >
-                              Vehicle qty
-                            </label>
-                            <input
-                              id="manual-vehicle-qty"
-                              type="number"
-                              min={1}
-                              value={manualQty}
+                          <div>
+                            <select
+                              ref={manualYearRef}
+                              value={manualYear}
                               onChange={(e) => {
-                                const parsed = parseInt(e.target.value, 10);
-                                if (!Number.isNaN(parsed) && parsed >= 1) {
-                                  setManualQty(parsed);
+                                const val = e.target.value;
+                                setManualYear(val);
+                                if (val && manualFieldErrors.year) {
+                                  setManualFieldErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next.year;
+                                    return next;
+                                  });
                                 }
                               }}
-                              style={inputStyle}
-                              className="w-24 h-10 rounded-xs border px-2.5 text-xs font-mono-tech"
-                            />
-                            <button
-                              type="submit"
-                              disabled={!manualYear || !manualMake || !manualModel || !manualClass}
-                              style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                              className="rounded-xs px-4 py-2 min-h-[36px] text-xs font-semibold disabled:opacity-40 cursor-pointer ml-auto"
+                              aria-label="Manual vehicle year"
+                              aria-invalid={Boolean(manualFieldErrors.year)}
+                              aria-describedby={
+                                manualFieldErrors.year ? 'manual-year-error' : undefined
+                              }
+                              data-testid="manual-year-select"
+                              style={{
+                                ...inputStyle,
+                                borderColor: manualFieldErrors.year
+                                  ? theme.badgeWarnBorder
+                                  : theme.borderStrong,
+                              }}
+                              className="w-full h-10 rounded-xs border px-2.5 text-xs"
                             >
-                              Add vehicle group
-                            </button>
+                              <option value="">Year *</option>
+                              {clientConfig.fitmentOptions.years.map((y) => (
+                                <option key={y} value={y}>
+                                  {y}
+                                </option>
+                              ))}
+                            </select>
+                            {manualFieldErrors.year && (
+                              <p
+                                id="manual-year-error"
+                                data-testid="manual-year-error"
+                                role="alert"
+                                style={{ color: theme.badgeWarnText }}
+                                className="text-[11px] font-medium mt-1"
+                              >
+                                {manualFieldErrors.year}
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <select
+                              ref={manualMakeRef}
+                              value={manualMake}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setManualMake(val);
+                                setManualModel('');
+                                if (val && manualFieldErrors.make) {
+                                  setManualFieldErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next.make;
+                                    return next;
+                                  });
+                                }
+                              }}
+                              aria-label="Manual vehicle make"
+                              aria-invalid={Boolean(manualFieldErrors.make)}
+                              aria-describedby={
+                                manualFieldErrors.make ? 'manual-make-error' : undefined
+                              }
+                              data-testid="manual-make-select"
+                              style={{
+                                ...inputStyle,
+                                borderColor: manualFieldErrors.make
+                                  ? theme.badgeWarnBorder
+                                  : theme.borderStrong,
+                              }}
+                              className="w-full h-10 rounded-xs border px-2.5 text-xs"
+                            >
+                              <option value="">Make *</option>
+                              {clientConfig.fitmentOptions.makes.map((m) => (
+                                <option key={m} value={m}>
+                                  {m}
+                                </option>
+                              ))}
+                            </select>
+                            {manualFieldErrors.make && (
+                              <p
+                                id="manual-make-error"
+                                data-testid="manual-make-error"
+                                role="alert"
+                                style={{ color: theme.badgeWarnText }}
+                                className="text-[11px] font-medium mt-1"
+                              >
+                                {manualFieldErrors.make}
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <select
+                              ref={manualModelRef}
+                              value={manualModel}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setManualModel(val);
+                                if (val && manualFieldErrors.model) {
+                                  setManualFieldErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next.model;
+                                    return next;
+                                  });
+                                }
+                              }}
+                              aria-label="Manual vehicle model"
+                              aria-invalid={Boolean(manualFieldErrors.model)}
+                              aria-describedby={
+                                manualFieldErrors.model ? 'manual-model-error' : undefined
+                              }
+                              data-testid="manual-model-select"
+                              style={{
+                                ...inputStyle,
+                                borderColor: manualFieldErrors.model
+                                  ? theme.badgeWarnBorder
+                                  : theme.borderStrong,
+                              }}
+                              className="w-full h-10 rounded-xs border px-2.5 text-xs"
+                            >
+                              <option value="">Model / chassis *</option>
+                              {manualModels.map((mod) => (
+                                <option key={mod} value={mod}>
+                                  {mod}
+                                </option>
+                              ))}
+                            </select>
+                            {manualFieldErrors.model && (
+                              <p
+                                id="manual-model-error"
+                                data-testid="manual-model-error"
+                                role="alert"
+                                style={{ color: theme.badgeWarnText }}
+                                className="text-[11px] font-medium mt-1"
+                              >
+                                {manualFieldErrors.model}
+                              </p>
+                            )}
+                          </div>
+
+                          <div>
+                            <select
+                              ref={manualClassRef}
+                              value={manualClass}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setManualClass(val);
+                                if (val && manualFieldErrors.vehicleClass) {
+                                  setManualFieldErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next.vehicleClass;
+                                    return next;
+                                  });
+                                }
+                              }}
+                              aria-label="Manual vehicle class"
+                              aria-invalid={Boolean(manualFieldErrors.vehicleClass)}
+                              aria-describedby={
+                                manualFieldErrors.vehicleClass ? 'manual-class-error' : undefined
+                              }
+                              data-testid="manual-class-select"
+                              style={{
+                                ...inputStyle,
+                                borderColor: manualFieldErrors.vehicleClass
+                                  ? theme.badgeWarnBorder
+                                  : theme.borderStrong,
+                              }}
+                              className="w-full h-10 rounded-xs border px-2.5 text-xs"
+                            >
+                              <option value="">Vehicle class *</option>
+                              {clientConfig.fitmentOptions.vehicleClasses.map((vc) => (
+                                <option key={vc} value={vc}>
+                                  {vc}
+                                </option>
+                              ))}
+                            </select>
+                            {manualFieldErrors.vehicleClass && (
+                              <p
+                                id="manual-class-error"
+                                data-testid="manual-class-error"
+                                role="alert"
+                                style={{ color: theme.badgeWarnText }}
+                                className="text-[11px] font-medium mt-1"
+                              >
+                                {manualFieldErrors.vehicleClass}
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="sm:col-span-2 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-3">
+                              <label
+                                htmlFor="manual-vehicle-qty"
+                                style={{ color: theme.textSecondary }}
+                                className="text-[11px] font-mono-tech uppercase"
+                              >
+                                Vehicle qty *
+                              </label>
+                              <input
+                                ref={manualQtyRef}
+                                id="manual-vehicle-qty"
+                                type="text"
+                                inputMode="numeric"
+                                aria-invalid={Boolean(manualFieldErrors.qty)}
+                                aria-describedby={
+                                  manualFieldErrors.qty ? 'manual-qty-error' : undefined
+                                }
+                                data-testid="manual-qty-input"
+                                value={manualQtyDraft}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  setManualQtyDraft(raw);
+                                  const check = parsePositiveWholeNumber(raw, 'vehicle');
+                                  setManualFieldErrors((prev) => {
+                                    const next = { ...prev };
+                                    if (check.valid) {
+                                      delete next.qty;
+                                    } else {
+                                      next.qty = check.error;
+                                    }
+                                    return next;
+                                  });
+                                }}
+                                style={{
+                                  ...inputStyle,
+                                  borderColor: manualFieldErrors.qty
+                                    ? theme.badgeWarnBorder
+                                    : theme.borderStrong,
+                                }}
+                                className="w-24 h-10 rounded-xs border px-2.5 text-xs font-mono-tech"
+                              />
+                              <button
+                                type="submit"
+                                data-testid="manual-add-submit-btn"
+                                style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
+                                className="rounded-xs px-4 py-2 min-h-[36px] text-xs font-semibold cursor-pointer ml-auto"
+                              >
+                                Add vehicle group
+                              </button>
+                            </div>
+                            {manualFieldErrors.qty && (
+                              <p
+                                id="manual-qty-error"
+                                data-testid="manual-qty-error"
+                                role="alert"
+                                style={{ color: theme.badgeWarnText }}
+                                className="text-[11px] font-medium"
+                              >
+                                {manualFieldErrors.qty}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </form>
@@ -1460,13 +1910,24 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         {vehicleGroups.map((group, idx) => {
                           const evalResult = evaluateVehicleFitment(group, group.powerSource);
                           const badge = getFitmentBadgeStyles(evalResult.status, theme);
+                          const countDraft =
+                            groupCountDrafts[group.id] !== undefined
+                              ? groupCountDrafts[group.id]
+                              : String(group.vehicleCount);
+                          const countErr = groupCountErrors[group.id];
+                          const powerErr = groupPowerErrors[group.id];
+                          const completenessErr = groupCompletenessErrors[group.id];
+
                           return (
                             <div
                               key={group.id}
                               data-testid={`vehicle-group-card-${idx}`}
                               style={{
                                 backgroundColor: theme.bgSurface,
-                                borderColor: theme.border,
+                                borderColor:
+                                  countErr || powerErr || completenessErr
+                                    ? theme.badgeWarnBorder
+                                    : theme.border,
                               }}
                               className="border p-4 space-y-3"
                             >
@@ -1488,7 +1949,33 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                 </div>
                                 <button
                                   type="button"
-                                  onClick={() => onRemoveVehicleGroup(group.id)}
+                                  onClick={() => {
+                                    setGroupCountDrafts((prev) => {
+                                      if (!(group.id in prev)) return prev;
+                                      const next = { ...prev };
+                                      delete next[group.id];
+                                      return next;
+                                    });
+                                    setGroupCountErrors((prev) => {
+                                      if (!(group.id in prev)) return prev;
+                                      const next = { ...prev };
+                                      delete next[group.id];
+                                      return next;
+                                    });
+                                    setGroupPowerErrors((prev) => {
+                                      if (!(group.id in prev)) return prev;
+                                      const next = { ...prev };
+                                      delete next[group.id];
+                                      return next;
+                                    });
+                                    setGroupCompletenessErrors((prev) => {
+                                      if (!(group.id in prev)) return prev;
+                                      const next = { ...prev };
+                                      delete next[group.id];
+                                      return next;
+                                    });
+                                    onRemoveVehicleGroup(group.id);
+                                  }}
                                   aria-label={`Remove vehicle group ${group.year} ${group.make} ${group.model}`}
                                   style={{ color: theme.textMuted }}
                                   className="inline-flex items-center justify-center w-9 h-9 -mr-1 -mt-1 cursor-pointer shrink-0"
@@ -1496,6 +1983,17 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                   <Trash2 className="w-4 h-4" />
                                 </button>
                               </div>
+
+                              {completenessErr && (
+                                <p
+                                  data-testid={`group-completeness-error-${idx}`}
+                                  role="alert"
+                                  style={{ color: theme.badgeWarnText }}
+                                  className="text-xs font-medium"
+                                >
+                                  {completenessErr}
+                                </p>
+                              )}
 
                               <div
                                 data-testid={`vehicle-group-status-${idx}`}
@@ -1544,22 +2042,98 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                     style={{ color: theme.textSecondary }}
                                     className="block text-[11px] font-mono-tech uppercase mb-1"
                                   >
-                                    Number of vehicles
+                                    Number of vehicles *
                                   </label>
                                   <input
+                                    ref={(el) => {
+                                      groupCountRefs.current[group.id] = el;
+                                    }}
                                     id={`group-count-${group.id}`}
-                                    type="number"
-                                    min={1}
-                                    value={group.vehicleCount}
+                                    data-testid={`group-count-input-${idx}`}
+                                    type="text"
+                                    inputMode="numeric"
+                                    aria-invalid={Boolean(countErr)}
+                                    aria-describedby={
+                                      countErr ? `group-count-error-${group.id}` : undefined
+                                    }
+                                    value={countDraft}
                                     onChange={(e) => {
-                                      const val = parseInt(e.target.value, 10);
-                                      if (!Number.isNaN(val) && val >= 1) {
-                                        onUpdateVehicleGroup(group.id, { vehicleCount: val });
+                                      const raw = e.target.value;
+                                      setGroupCountDrafts((prev) => ({
+                                        ...prev,
+                                        [group.id]: raw,
+                                      }));
+                                      const check = parsePositiveWholeNumber(raw, 'vehicle');
+                                      if (check.valid) {
+                                        setGroupCountErrors((prev) => {
+                                          if (!(group.id in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[group.id];
+                                          return next;
+                                        });
+                                        setStep1Error(null);
+                                        if (check.value !== group.vehicleCount) {
+                                          onUpdateVehicleGroup(group.id, {
+                                            vehicleCount: check.value,
+                                          });
+                                        }
+                                      } else {
+                                        setGroupCountErrors((prev) => ({
+                                          ...prev,
+                                          [group.id]: check.error,
+                                        }));
                                       }
                                     }}
-                                    style={inputStyle}
+                                    onBlur={() => {
+                                      const raw =
+                                        groupCountDrafts[group.id] !== undefined
+                                          ? groupCountDrafts[group.id]
+                                          : String(group.vehicleCount);
+                                      const check = parsePositiveWholeNumber(raw, 'vehicle');
+                                      if (check.valid) {
+                                        if (check.value !== group.vehicleCount) {
+                                          onUpdateVehicleGroup(group.id, {
+                                            vehicleCount: check.value,
+                                          });
+                                        }
+                                        setGroupCountDrafts((prev) => {
+                                          if (!(group.id in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[group.id];
+                                          return next;
+                                        });
+                                        setGroupCountErrors((prev) => {
+                                          if (!(group.id in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[group.id];
+                                          return next;
+                                        });
+                                      } else {
+                                        setGroupCountErrors((prev) => ({
+                                          ...prev,
+                                          [group.id]: check.error,
+                                        }));
+                                      }
+                                    }}
+                                    style={{
+                                      ...inputStyle,
+                                      borderColor: countErr
+                                        ? theme.badgeWarnBorder
+                                        : theme.borderStrong,
+                                    }}
                                     className="w-full h-10 rounded-xs border px-3 text-sm font-mono-tech"
                                   />
+                                  {countErr && (
+                                    <p
+                                      id={`group-count-error-${group.id}`}
+                                      data-testid={`group-count-error-${idx}`}
+                                      role="alert"
+                                      style={{ color: theme.badgeWarnText }}
+                                      className="text-[11px] font-medium mt-1"
+                                    >
+                                      {countErr}
+                                    </p>
+                                  )}
                                 </div>
 
                                 <div>
@@ -1571,15 +2145,37 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                     Vehicle power source *
                                   </label>
                                   <select
+                                    ref={(el) => {
+                                      groupPowerRefs.current[group.id] = el;
+                                    }}
                                     id={`group-power-${group.id}`}
                                     data-testid={`power-source-select-${idx}`}
-                                    value={group.powerSource}
-                                    onChange={(e) =>
-                                      onUpdateVehicleGroup(group.id, {
-                                        powerSource: e.target.value as PowerSourceOption,
-                                      })
+                                    aria-invalid={Boolean(powerErr)}
+                                    aria-describedby={
+                                      powerErr ? `group-power-error-${group.id}` : undefined
                                     }
-                                    style={inputStyle}
+                                    value={group.powerSource}
+                                    onChange={(e) => {
+                                      const nextPower = e.target.value as PowerSourceOption;
+                                      onUpdateVehicleGroup(group.id, {
+                                        powerSource: nextPower,
+                                      });
+                                      if (isValidPowerSourceValue(nextPower)) {
+                                        setGroupPowerErrors((prev) => {
+                                          if (!(group.id in prev)) return prev;
+                                          const next = { ...prev };
+                                          delete next[group.id];
+                                          return next;
+                                        });
+                                        setStep1Error(null);
+                                      }
+                                    }}
+                                    style={{
+                                      ...inputStyle,
+                                      borderColor: powerErr
+                                        ? theme.badgeWarnBorder
+                                        : theme.borderStrong,
+                                    }}
                                     className="w-full h-10 rounded-xs border px-3 text-sm"
                                   >
                                     <option value="">Select power source...</option>
@@ -1589,6 +2185,17 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                       </option>
                                     ))}
                                   </select>
+                                  {powerErr && (
+                                    <p
+                                      id={`group-power-error-${group.id}`}
+                                      data-testid={`group-power-error-${idx}`}
+                                      role="alert"
+                                      style={{ color: theme.badgeWarnText }}
+                                      className="text-[11px] font-medium mt-1"
+                                    >
+                                      {powerErr}
+                                    </p>
+                                  )}
                                 </div>
                               </div>
                             </div>
@@ -2031,6 +2638,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
               {currentStep === 2 && (
                 <form
                   id="step-2-contact-form"
+                  noValidate
                   onSubmit={handleStep2Continue}
                   className="space-y-5"
                   data-testid="drawer-step-2"
@@ -2049,17 +2657,37 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         Full name *
                       </label>
                       <input
+                        ref={contactNameRef}
                         id="contact-full-name"
                         type="text"
-                        required
-                        aria-invalid={Boolean(step2Error && !contact.fullName.trim())}
-                        aria-describedby={step2Error ? 'step2-contact-error' : undefined}
+                        aria-required="true"
+                        aria-invalid={Boolean(step2FieldErrors.fullName)}
+                        aria-describedby={
+                          step2FieldErrors.fullName ? 'contact-full-name-error' : undefined
+                        }
                         value={contact.fullName}
-                        onChange={(e) => onUpdateContact({ fullName: e.target.value })}
+                        onChange={(e) => handleContactFieldChange('fullName', e.target.value)}
+                        onBlur={(e) => handleContactFieldBlur('fullName', e.target.value)}
                         placeholder="Jordan Alvarez"
-                        style={inputStyle}
+                        style={{
+                          ...inputStyle,
+                          borderColor: step2FieldErrors.fullName
+                            ? theme.badgeWarnBorder
+                            : theme.borderStrong,
+                        }}
                         className="w-full h-11 rounded-xs border px-3.5 text-sm"
                       />
+                      {step2FieldErrors.fullName && (
+                        <p
+                          id="contact-full-name-error"
+                          data-testid="error-contact-fullName"
+                          role="alert"
+                          style={{ color: theme.badgeWarnText }}
+                          className="text-xs font-medium mt-1.5"
+                        >
+                          {step2FieldErrors.fullName}
+                        </p>
+                      )}
                     </div>
 
                     <div>
@@ -2071,17 +2699,37 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         Company name *
                       </label>
                       <input
+                        ref={contactCompanyRef}
                         id="contact-company"
                         type="text"
-                        required
-                        aria-invalid={Boolean(step2Error && !contact.companyName.trim())}
-                        aria-describedby={step2Error ? 'step2-contact-error' : undefined}
+                        aria-required="true"
+                        aria-invalid={Boolean(step2FieldErrors.companyName)}
+                        aria-describedby={
+                          step2FieldErrors.companyName ? 'contact-company-error' : undefined
+                        }
                         value={contact.companyName}
-                        onChange={(e) => onUpdateContact({ companyName: e.target.value })}
+                        onChange={(e) => handleContactFieldChange('companyName', e.target.value)}
+                        onBlur={(e) => handleContactFieldBlur('companyName', e.target.value)}
                         placeholder="Northern Corridor Logistics Ltd."
-                        style={inputStyle}
+                        style={{
+                          ...inputStyle,
+                          borderColor: step2FieldErrors.companyName
+                            ? theme.badgeWarnBorder
+                            : theme.borderStrong,
+                        }}
                         className="w-full h-11 rounded-xs border px-3.5 text-sm"
                       />
+                      {step2FieldErrors.companyName && (
+                        <p
+                          id="contact-company-error"
+                          data-testid="error-contact-companyName"
+                          role="alert"
+                          style={{ color: theme.badgeWarnText }}
+                          className="text-xs font-medium mt-1.5"
+                        >
+                          {step2FieldErrors.companyName}
+                        </p>
+                      )}
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -2094,19 +2742,37 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           Work email *
                         </label>
                         <input
+                          ref={contactEmailRef}
                           id="contact-email"
                           type="email"
-                          required
-                          aria-invalid={Boolean(
-                            step2Error && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact.workEmail.trim())
-                          )}
-                          aria-describedby={step2Error ? 'step2-contact-error' : undefined}
+                          aria-required="true"
+                          aria-invalid={Boolean(step2FieldErrors.workEmail)}
+                          aria-describedby={
+                            step2FieldErrors.workEmail ? 'contact-email-error' : undefined
+                          }
                           value={contact.workEmail}
-                          onChange={(e) => onUpdateContact({ workEmail: e.target.value })}
+                          onChange={(e) => handleContactFieldChange('workEmail', e.target.value)}
+                          onBlur={(e) => handleContactFieldBlur('workEmail', e.target.value)}
                           placeholder="j.alvarez@corridorlogistics.ca"
-                          style={inputStyle}
+                          style={{
+                            ...inputStyle,
+                            borderColor: step2FieldErrors.workEmail
+                              ? theme.badgeWarnBorder
+                              : theme.borderStrong,
+                          }}
                           className="w-full h-11 rounded-xs border px-3.5 text-sm"
                         />
+                        {step2FieldErrors.workEmail && (
+                          <p
+                            id="contact-email-error"
+                            data-testid="error-contact-workEmail"
+                            role="alert"
+                            style={{ color: theme.badgeWarnText }}
+                            className="text-xs font-medium mt-1.5"
+                          >
+                            {step2FieldErrors.workEmail}
+                          </p>
+                        )}
                       </div>
 
                       <div>
@@ -2118,19 +2784,37 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           Phone *
                         </label>
                         <input
+                          ref={contactPhoneRef}
                           id="contact-phone"
                           type="tel"
-                          required
-                          aria-invalid={Boolean(
-                            step2Error && contact.phone.replace(/\D/g, '').length < 7
-                          )}
-                          aria-describedby={step2Error ? 'step2-contact-error' : undefined}
+                          aria-required="true"
+                          aria-invalid={Boolean(step2FieldErrors.phone)}
+                          aria-describedby={
+                            step2FieldErrors.phone ? 'contact-phone-error' : undefined
+                          }
                           value={contact.phone}
-                          onChange={(e) => onUpdateContact({ phone: e.target.value })}
+                          onChange={(e) => handleContactFieldChange('phone', e.target.value)}
+                          onBlur={(e) => handleContactFieldBlur('phone', e.target.value)}
                           placeholder="+1 (416) 555-0148"
-                          style={inputStyle}
+                          style={{
+                            ...inputStyle,
+                            borderColor: step2FieldErrors.phone
+                              ? theme.badgeWarnBorder
+                              : theme.borderStrong,
+                          }}
                           className="w-full h-11 rounded-xs border px-3.5 text-sm"
                         />
+                        {step2FieldErrors.phone && (
+                          <p
+                            id="contact-phone-error"
+                            data-testid="error-contact-phone"
+                            role="alert"
+                            style={{ color: theme.badgeWarnText }}
+                            className="text-xs font-medium mt-1.5"
+                          >
+                            {step2FieldErrors.phone}
+                          </p>
+                        )}
                       </div>
                     </div>
 
@@ -2181,6 +2865,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   {step2Error && (
                     <div
                       id="step2-contact-error"
+                      data-testid="step2-contact-error"
                       role="alert"
                       style={{
                         backgroundColor: theme.badgeWarnBg,

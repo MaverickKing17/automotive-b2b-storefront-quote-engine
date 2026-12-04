@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -20,6 +20,10 @@ import {
   type StorefrontId,
   type StorefrontTheme,
 } from '../data/storefronts';
+import {
+  parsePositiveWholeNumber,
+  type ManualVehicleErrors,
+} from '../utils/rfqValidation';
 import type { FitmentEvaluation, VehicleSelection } from '../types/quote';
 
 interface FitmentFinderProps {
@@ -47,10 +51,18 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
   const [make, setMake] = useState('');
   const [model, setModel] = useState('');
   const [vehicleClass, setVehicleClass] = useState('');
-  const [vehicleQty, setVehicleQty] = useState(1);
+  const [qtyDraft, setQtyDraft] = useState('1');
+  const [fieldErrors, setFieldErrors] = useState<Omit<ManualVehicleErrors, 'qty'>>({});
+  const [qtyError, setQtyError] = useState<string | null>(null);
   const [result, setResult] = useState<FitmentEvaluation | null>(null);
   const [attachedNotice, setAttachedNotice] = useState<string | null>(null);
   const [harnessAddedNotice, setHarnessAddedNotice] = useState(false);
+
+  const yearRef = useRef<HTMLSelectElement | null>(null);
+  const makeRef = useRef<HTMLSelectElement | null>(null);
+  const modelRef = useRef<HTMLSelectElement | null>(null);
+  const classRef = useRef<HTMLSelectElement | null>(null);
+  const qtyRef = useRef<HTMLInputElement | null>(null);
 
   const availableModels = make
     ? clientConfig.fitmentOptions.modelsByMake[make] ?? clientConfig.fitmentOptions.allModelsFallback
@@ -61,6 +73,9 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
 
   const handleYearChange = (nextYear: string) => {
     setYear(nextYear);
+    if (nextYear) {
+      setFieldErrors((prev) => ({ ...prev, year: undefined }));
+    }
     setResult(null);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
@@ -69,6 +84,9 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
   const handleMakeChange = (nextMake: string) => {
     setMake(nextMake);
     setModel('');
+    if (nextMake) {
+      setFieldErrors((prev) => ({ ...prev, make: undefined }));
+    }
     setResult(null);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
@@ -76,6 +94,9 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
 
   const handleModelChange = (nextModel: string) => {
     setModel(nextModel);
+    if (nextModel) {
+      setFieldErrors((prev) => ({ ...prev, model: undefined }));
+    }
     setResult(null);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
@@ -83,14 +104,45 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
 
   const handleClassChange = (nextClass: string) => {
     setVehicleClass(nextClass);
+    if (nextClass) {
+      setFieldErrors((prev) => ({ ...prev, vehicleClass: undefined }));
+    }
     setResult(null);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
   };
 
+  const validateVehicleDropdowns = (): boolean => {
+    const nextErrors: Omit<ManualVehicleErrors, 'qty'> = {};
+    if (!year) nextErrors.year = 'Select a vehicle year.';
+    if (!make) nextErrors.make = 'Select a vehicle make.';
+    if (!model) nextErrors.model = 'Select a vehicle model.';
+    if (!vehicleClass) nextErrors.vehicleClass = 'Select a vehicle class.';
+
+    setFieldErrors(nextErrors);
+
+    if (nextErrors.year) {
+      yearRef.current?.focus();
+      return false;
+    }
+    if (nextErrors.make) {
+      makeRef.current?.focus();
+      return false;
+    }
+    if (nextErrors.model) {
+      modelRef.current?.focus();
+      return false;
+    }
+    if (nextErrors.vehicleClass) {
+      classRef.current?.focus();
+      return false;
+    }
+    return true;
+  };
+
   const handleCheckCompatibility = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!allFourChosen) return;
+    if (!validateVehicleDropdowns()) return;
     const evaluation = evaluateVehicleFitment({ year, make, model, vehicleClass });
     setResult(evaluation);
     setAttachedNotice(null);
@@ -98,11 +150,18 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
   };
 
   const handleAttach = () => {
-    if (!allFourChosen) return;
-    const safeQty = Math.max(1, Math.floor(vehicleQty) || 1);
-    onAttachVehicle({ year, make, model, vehicleClass }, safeQty);
+    if (!validateVehicleDropdowns()) return;
+    const qtyCheck = parsePositiveWholeNumber(qtyDraft, 'vehicle');
+    if (!qtyCheck.valid) {
+      setQtyError(qtyCheck.error);
+      setAttachedNotice(null);
+      qtyRef.current?.focus();
+      return;
+    }
+    setQtyError(null);
+    onAttachVehicle({ year, make, model, vehicleClass }, qtyCheck.value);
     setAttachedNotice(
-      `${safeQty} × ${year} ${make} ${model} (${vehicleClass}) attached as a vehicle group.`
+      `${qtyCheck.value} × ${year} ${make} ${model} (${vehicleClass}) attached as a vehicle group.`
     );
   };
 
@@ -202,8 +261,9 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
         {/* Form */}
         {isHorizontal ? (
           <form
+            noValidate
             onSubmit={handleCheckCompatibility}
-            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end"
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-start"
           >
             <div>
               <label
@@ -214,10 +274,16 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 Year
               </label>
               <select
+                ref={yearRef}
                 id="fitment-year"
+                aria-invalid={Boolean(fieldErrors.year)}
+                aria-describedby={fieldErrors.year ? 'fitment-year-error' : undefined}
                 value={year}
                 onChange={(e) => handleYearChange(e.target.value)}
-                style={selectStyle}
+                style={{
+                  ...selectStyle,
+                  borderColor: fieldErrors.year ? theme.badgeWarnBorder : selectStyle.borderColor,
+                }}
                 className="w-full h-9 rounded-lg border px-2.5 text-xs"
               >
                 <option value="">Select Year</option>
@@ -227,6 +293,16 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                   </option>
                 ))}
               </select>
+              {fieldErrors.year && (
+                <p
+                  id="fitment-year-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium mt-1"
+                >
+                  {fieldErrors.year}
+                </p>
+              )}
             </div>
 
             <div>
@@ -238,10 +314,16 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 Make
               </label>
               <select
+                ref={makeRef}
                 id="fitment-make"
+                aria-invalid={Boolean(fieldErrors.make)}
+                aria-describedby={fieldErrors.make ? 'fitment-make-error' : undefined}
                 value={make}
                 onChange={(e) => handleMakeChange(e.target.value)}
-                style={selectStyle}
+                style={{
+                  ...selectStyle,
+                  borderColor: fieldErrors.make ? theme.badgeWarnBorder : selectStyle.borderColor,
+                }}
                 className="w-full h-9 rounded-lg border px-2.5 text-xs"
               >
                 <option value="">Select Make</option>
@@ -251,6 +333,16 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                   </option>
                 ))}
               </select>
+              {fieldErrors.make && (
+                <p
+                  id="fitment-make-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium mt-1"
+                >
+                  {fieldErrors.make}
+                </p>
+              )}
             </div>
 
             <div>
@@ -262,10 +354,16 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 Model
               </label>
               <select
+                ref={modelRef}
                 id="fitment-model"
+                aria-invalid={Boolean(fieldErrors.model)}
+                aria-describedby={fieldErrors.model ? 'fitment-model-error' : undefined}
                 value={model}
                 onChange={(e) => handleModelChange(e.target.value)}
-                style={selectStyle}
+                style={{
+                  ...selectStyle,
+                  borderColor: fieldErrors.model ? theme.badgeWarnBorder : selectStyle.borderColor,
+                }}
                 className="w-full h-9 rounded-lg border px-2.5 text-xs"
               >
                 <option value="">Select Model</option>
@@ -275,6 +373,16 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                   </option>
                 ))}
               </select>
+              {fieldErrors.model && (
+                <p
+                  id="fitment-model-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium mt-1"
+                >
+                  {fieldErrors.model}
+                </p>
+              )}
             </div>
 
             <div>
@@ -286,10 +394,18 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 Class
               </label>
               <select
+                ref={classRef}
                 id="fitment-class"
+                aria-invalid={Boolean(fieldErrors.vehicleClass)}
+                aria-describedby={fieldErrors.vehicleClass ? 'fitment-class-error' : undefined}
                 value={vehicleClass}
                 onChange={(e) => handleClassChange(e.target.value)}
-                style={selectStyle}
+                style={{
+                  ...selectStyle,
+                  borderColor: fieldErrors.vehicleClass
+                    ? theme.badgeWarnBorder
+                    : selectStyle.borderColor,
+                }}
                 className="w-full h-9 rounded-lg border px-2.5 text-xs"
               >
                 <option value="">Select Class</option>
@@ -299,122 +415,206 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                   </option>
                 ))}
               </select>
+              {fieldErrors.vehicleClass && (
+                <p
+                  id="fitment-class-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium mt-1"
+                >
+                  {fieldErrors.vehicleClass}
+                </p>
+              )}
             </div>
 
-            <button
-              type="submit"
-              disabled={!allFourChosen}
-              style={checkBtnStyle}
-              className="w-full h-9 rounded-full border px-4 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-95 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
-            >
-              <span>Check Compatibility</span>
-              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-            </button>
+            <div className="lg:pt-[20px]">
+              <button
+                type="submit"
+                style={checkBtnStyle}
+                className="w-full h-9 rounded-full border px-4 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
+              >
+                <span>Check Compatibility</span>
+                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+              </button>
+            </div>
           </form>
         ) : (
-          <form onSubmit={handleCheckCompatibility} className="space-y-2">
-            <div className="grid grid-cols-[50px_1fr] items-center gap-2.5">
-              <label
-                htmlFor="fitment-year"
-                style={{ color: theme.textSecondary }}
-                className="text-xs font-medium"
-              >
-                Year
-              </label>
-              <select
-                id="fitment-year"
-                value={year}
-                onChange={(e) => handleYearChange(e.target.value)}
-                style={selectStyle}
-                className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
-              >
-                <option value="">Select Year</option>
-                {clientConfig.fitmentOptions.years.map((y) => (
-                  <option key={y} value={y}>
-                    {y}
-                  </option>
-                ))}
-              </select>
+          <form noValidate onSubmit={handleCheckCompatibility} className="space-y-2">
+            <div>
+              <div className="grid grid-cols-[50px_1fr] items-center gap-2.5">
+                <label
+                  htmlFor="fitment-year"
+                  style={{ color: theme.textSecondary }}
+                  className="text-xs font-medium"
+                >
+                  Year
+                </label>
+                <select
+                  ref={yearRef}
+                  id="fitment-year"
+                  aria-invalid={Boolean(fieldErrors.year)}
+                  aria-describedby={fieldErrors.year ? 'fitment-year-error' : undefined}
+                  value={year}
+                  onChange={(e) => handleYearChange(e.target.value)}
+                  style={{
+                    ...selectStyle,
+                    borderColor: fieldErrors.year ? theme.badgeWarnBorder : selectStyle.borderColor,
+                  }}
+                  className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                >
+                  <option value="">Select Year</option>
+                  {clientConfig.fitmentOptions.years.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {fieldErrors.year && (
+                <p
+                  id="fitment-year-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium mt-1 pl-[60px]"
+                >
+                  {fieldErrors.year}
+                </p>
+              )}
             </div>
 
-            <div className="grid grid-cols-[50px_1fr] items-center gap-2.5">
-              <label
-                htmlFor="fitment-make"
-                style={{ color: theme.textSecondary }}
-                className="text-xs font-medium"
-              >
-                Make
-              </label>
-              <select
-                id="fitment-make"
-                value={make}
-                onChange={(e) => handleMakeChange(e.target.value)}
-                style={selectStyle}
-                className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
-              >
-                <option value="">Select Make</option>
-                {clientConfig.fitmentOptions.makes.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
+            <div>
+              <div className="grid grid-cols-[50px_1fr] items-center gap-2.5">
+                <label
+                  htmlFor="fitment-make"
+                  style={{ color: theme.textSecondary }}
+                  className="text-xs font-medium"
+                >
+                  Make
+                </label>
+                <select
+                  ref={makeRef}
+                  id="fitment-make"
+                  aria-invalid={Boolean(fieldErrors.make)}
+                  aria-describedby={fieldErrors.make ? 'fitment-make-error' : undefined}
+                  value={make}
+                  onChange={(e) => handleMakeChange(e.target.value)}
+                  style={{
+                    ...selectStyle,
+                    borderColor: fieldErrors.make ? theme.badgeWarnBorder : selectStyle.borderColor,
+                  }}
+                  className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                >
+                  <option value="">Select Make</option>
+                  {clientConfig.fitmentOptions.makes.map((m) => (
+                    <option key={m} value={m}>
+                      {m}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {fieldErrors.make && (
+                <p
+                  id="fitment-make-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium mt-1 pl-[60px]"
+                >
+                  {fieldErrors.make}
+                </p>
+              )}
             </div>
 
-            <div className="grid grid-cols-[50px_1fr] items-center gap-2.5">
-              <label
-                htmlFor="fitment-model"
-                style={{ color: theme.textSecondary }}
-                className="text-xs font-medium"
-              >
-                Model
-              </label>
-              <select
-                id="fitment-model"
-                value={model}
-                onChange={(e) => handleModelChange(e.target.value)}
-                style={selectStyle}
-                className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
-              >
-                <option value="">Select Model</option>
-                {availableModels.map((mod) => (
-                  <option key={mod} value={mod}>
-                    {mod}
-                  </option>
-                ))}
-              </select>
+            <div>
+              <div className="grid grid-cols-[50px_1fr] items-center gap-2.5">
+                <label
+                  htmlFor="fitment-model"
+                  style={{ color: theme.textSecondary }}
+                  className="text-xs font-medium"
+                >
+                  Model
+                </label>
+                <select
+                  ref={modelRef}
+                  id="fitment-model"
+                  aria-invalid={Boolean(fieldErrors.model)}
+                  aria-describedby={fieldErrors.model ? 'fitment-model-error' : undefined}
+                  value={model}
+                  onChange={(e) => handleModelChange(e.target.value)}
+                  style={{
+                    ...selectStyle,
+                    borderColor: fieldErrors.model ? theme.badgeWarnBorder : selectStyle.borderColor,
+                  }}
+                  className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                >
+                  <option value="">Select Model</option>
+                  {availableModels.map((mod) => (
+                    <option key={mod} value={mod}>
+                      {mod}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {fieldErrors.model && (
+                <p
+                  id="fitment-model-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium mt-1 pl-[60px]"
+                >
+                  {fieldErrors.model}
+                </p>
+              )}
             </div>
 
-            <div className="grid grid-cols-[50px_1fr] items-center gap-2.5">
-              <label
-                htmlFor="fitment-class"
-                style={{ color: theme.textSecondary }}
-                className="text-xs font-medium"
-              >
-                Class
-              </label>
-              <select
-                id="fitment-class"
-                value={vehicleClass}
-                onChange={(e) => handleClassChange(e.target.value)}
-                style={selectStyle}
-                className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
-              >
-                <option value="">Select Class</option>
-                {clientConfig.fitmentOptions.vehicleClasses.map((vc) => (
-                  <option key={vc} value={vc}>
-                    {vc}
-                  </option>
-                ))}
-              </select>
+            <div>
+              <div className="grid grid-cols-[50px_1fr] items-center gap-2.5">
+                <label
+                  htmlFor="fitment-class"
+                  style={{ color: theme.textSecondary }}
+                  className="text-xs font-medium"
+                >
+                  Class
+                </label>
+                <select
+                  ref={classRef}
+                  id="fitment-class"
+                  aria-invalid={Boolean(fieldErrors.vehicleClass)}
+                  aria-describedby={fieldErrors.vehicleClass ? 'fitment-class-error' : undefined}
+                  value={vehicleClass}
+                  onChange={(e) => handleClassChange(e.target.value)}
+                  style={{
+                    ...selectStyle,
+                    borderColor: fieldErrors.vehicleClass
+                      ? theme.badgeWarnBorder
+                      : selectStyle.borderColor,
+                  }}
+                  className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                >
+                  <option value="">Select Class</option>
+                  {clientConfig.fitmentOptions.vehicleClasses.map((vc) => (
+                    <option key={vc} value={vc}>
+                      {vc}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {fieldErrors.vehicleClass && (
+                <p
+                  id="fitment-class-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium mt-1 pl-[60px]"
+                >
+                  {fieldErrors.vehicleClass}
+                </p>
+              )}
             </div>
 
             <div className="pt-1.5">
               <button
                 type="submit"
-                disabled={!allFourChosen}
                 style={checkBtnStyle}
-                className="w-full h-9 rounded-full border px-4 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-95 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                className="w-full h-9 rounded-full border px-4 text-xs font-semibold inline-flex items-center justify-center gap-2 transition-opacity hover:opacity-95 cursor-pointer whitespace-nowrap"
               >
                 <span>Check Compatibility</span>
                 <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -482,48 +682,66 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
               {result.summaryText}
             </p>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex items-center gap-1.5">
-                <label
-                  htmlFor="fitment-qty"
-                  style={{ color: theme.textSecondary }}
-                  className="text-[11px] font-mono-tech uppercase"
-                >
-                  Qty
-                </label>
-                <input
-                  id="fitment-qty"
-                  type="number"
-                  min={1}
-                  max={999}
-                  value={vehicleQty}
-                  onChange={(e) => {
-                    const parsed = parseInt(e.target.value, 10);
-                    if (!Number.isNaN(parsed) && parsed >= 1) {
-                      setVehicleQty(parsed);
-                    }
-                  }}
-                  style={selectStyle}
-                  className="w-14 h-9 sm:h-8 rounded-md border px-2 text-xs font-mono-tech text-center"
-                />
-              </div>
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1.5">
+                  <label
+                    htmlFor="fitment-qty"
+                    style={{ color: theme.textSecondary }}
+                    className="text-[11px] font-mono-tech uppercase"
+                  >
+                    Qty
+                  </label>
+                  <input
+                    ref={qtyRef}
+                    id="fitment-qty"
+                    type="text"
+                    inputMode="numeric"
+                    aria-invalid={Boolean(qtyError)}
+                    aria-describedby={qtyError ? 'fitment-qty-error' : undefined}
+                    value={qtyDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setQtyDraft(raw);
+                      const check = parsePositiveWholeNumber(raw, 'vehicle');
+                      setQtyError(check.valid ? null : check.error);
+                    }}
+                    style={{
+                      ...selectStyle,
+                      borderColor: qtyError ? theme.badgeWarnBorder : selectStyle.borderColor,
+                    }}
+                    className="w-16 h-9 sm:h-8 rounded-md border px-2 text-xs font-mono-tech text-center"
+                  />
+                </div>
 
-              <button
-                type="button"
-                onClick={handleAttach}
-                style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                className="inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 min-h-[36px] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Attach vehicle to quote</span>
-              </button>
-              {attachedGroupCount > 0 && (
-                <span
-                  style={{ color: theme.isLight ? theme.accentPrimary : theme.accentInfo }}
-                  className="text-[11px] font-mono-tech"
+                <button
+                  type="button"
+                  onClick={handleAttach}
+                  style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-2 min-h-[36px] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap"
                 >
-                  Groups: {attachedGroupCount}
-                </span>
+                  <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Attach vehicle to quote</span>
+                </button>
+                {attachedGroupCount > 0 && (
+                  <span
+                    style={{ color: theme.isLight ? theme.accentPrimary : theme.accentInfo }}
+                    className="text-[11px] font-mono-tech"
+                  >
+                    Groups: {attachedGroupCount}
+                  </span>
+                )}
+              </div>
+              {qtyError && (
+                <p
+                  id="fitment-qty-error"
+                  data-testid="fitment-qty-error"
+                  role="alert"
+                  style={{ color: theme.badgeWarnText }}
+                  className="text-[11px] font-medium"
+                >
+                  {qtyError}
+                </p>
               )}
             </div>
 
