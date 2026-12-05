@@ -181,7 +181,15 @@ export function resolveStorefrontRoutingMeta(
 
 function isPlaceholderEmail(email: string): boolean {
   const lower = email.trim().toLowerCase();
-  return lower === 'fleet@astrateqgadgets.example' || lower.endsWith('@astrateqgadgets.example');
+  if (!lower) return false;
+  return (
+    lower === 'fleet@astrateqgadgets.example' ||
+    lower.endsWith('@astrateqgadgets.example') ||
+    lower.endsWith('@example.com') ||
+    lower.endsWith('@example.org') ||
+    lower.endsWith('@example.net') ||
+    lower.endsWith('.example')
+  );
 }
 
 export function getEmailRoutingConfig(storefrontIdOrCode?: string): EmailRoutingConfig {
@@ -190,14 +198,12 @@ export function getEmailRoutingConfig(storefrontIdOrCode?: string): EmailRouting
     meta.id === 'astrateq'
       ? process.env.RFQ_SUPPLIER_BRAND?.trim() || meta.brand
       : meta.brand;
-  const pilotStorefrontId =
-    process.env.RFQ_PILOT_STOREFRONT_ID?.trim().toLowerCase() || meta.id;
+  const pilotStorefrontId = meta.id;
 
   const storefrontSpecificRecipient = process.env[meta.recipientEnvVar]?.trim() || '';
-  const sharedFallbackRecipient =
-    meta.id === 'astrateq' ? '' : process.env.RFQ_RECIPIENT_EMAIL?.trim() || '';
-  const candidateRecipient = storefrontSpecificRecipient || sharedFallbackRecipient;
-  const recipientEmail = isPlaceholderEmail(candidateRecipient) ? '' : candidateRecipient;
+  const recipientEmail = isPlaceholderEmail(storefrontSpecificRecipient)
+    ? ''
+    : storefrontSpecificRecipient;
 
   const smtpHost = process.env.SMTP_HOST?.trim() || '';
   const smtpPortRaw = Number(process.env.SMTP_PORT || '587');
@@ -506,7 +512,7 @@ function buildMimeMessage(params: {
   html: string;
 }): string {
   const boundary = `----=_Part_${crypto.randomBytes(12).toString('hex')}`;
-  const messageId = `<${crypto.randomUUID()}@astrateq-rfq.local>`;
+  const messageId = `<${crypto.randomUUID()}@fleet-rfq.local>`;
   const headers = [
     `From: ${sanitizeHeader(params.from)}`,
     `To: ${sanitizeHeader(params.to)}`,
@@ -723,12 +729,12 @@ async function sendViaSmtp(
       throw new Error(`Unexpected SMTP greeting (${greeting.code}): ${greeting.lines.join(' ')}`);
     }
 
-    let ehlo = await session.command('EHLO astrateq-rfq.local', [250]);
+    let ehlo = await session.command('EHLO fleet-rfq.local', [250]);
     const supportsStartTls = ehlo.lines.some((line) => /STARTTLS/i.test(line));
     if (!config.smtpSecure && supportsStartTls) {
       await session.command('STARTTLS', [220]);
       await session.upgradeTls(config.smtpHost, config.timeoutMs);
-      ehlo = await session.command('EHLO astrateq-rfq.local', [250]);
+      ehlo = await session.command('EHLO fleet-rfq.local', [250]);
     }
 
     if (config.smtpUser && config.smtpPass) {

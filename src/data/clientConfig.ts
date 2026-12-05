@@ -642,8 +642,8 @@ export function getTier1Price(product: CatalogProduct): number {
   return tier1?.unitPrice ?? 0;
 }
 
-export function formatCad(amount: number): string {
-  return `$${amount.toLocaleString('en-CA')} ${clientConfig.currency}`;
+export function formatCad(amount: number, currency: string = clientConfig.currency): string {
+  return `$${amount.toLocaleString('en-CA')} ${currency}`;
 }
 
 export function getNormalizedProductMetadata(product: CatalogProduct) {
@@ -673,14 +673,23 @@ export function getNormalizedProductMetadata(product: CatalogProduct) {
   };
 }
 
+export interface FitmentEvalContext {
+  matrix?: readonly CompatibilityMatrixEntry[];
+  catalog?: readonly CatalogProduct[];
+}
+
 export function evaluateVehicleFitment(
   vehicle: VehicleSelection,
   powerSource?: PowerSourceOption,
-  productSku?: string
+  productSku?: string,
+  context?: FitmentEvalContext
 ): FitmentEvaluation {
   const normalize = (v: string) => v.trim().toLowerCase();
   const normalizedSku = productSku?.trim().toUpperCase();
-  const targetProduct = normalizedSku ? getProductBySku(normalizedSku) : undefined;
+  const catalog: readonly CatalogProduct[] = context?.catalog ?? clientConfig.products;
+  const targetProduct = normalizedSku
+    ? catalog.find((p) => p.sku.toUpperCase() === normalizedSku)
+    : undefined;
 
   if (targetProduct?.compatibilityProfile?.deploymentEnvironment === 'stationary-depot') {
     return {
@@ -694,7 +703,8 @@ export function evaluateVehicleFitment(
     };
   }
 
-  const matrix: readonly CompatibilityMatrixEntry[] = clientConfig.compatibilityMatrix;
+  const matrix: readonly CompatibilityMatrixEntry[] =
+    context?.matrix ?? clientConfig.compatibilityMatrix;
   const matrixMatch = matrix.find(
     (entry) =>
       normalize(entry.year) === normalize(vehicle.year) &&

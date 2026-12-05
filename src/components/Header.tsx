@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, MapPin, Menu, Search, ShoppingCart, User, X } from 'lucide-react';
 import type { StorefrontConfig } from '../data/storefronts';
+import { scrollElementIntoView } from '../utils/scrollUtils';
 import { StorefrontLogo } from './BlueprintArtwork';
 
 interface HeaderProps {
@@ -21,20 +22,35 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenDrawer,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const { theme } = storefront;
   const isAstrateq = storefront.id === 'astrateq';
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setMobileMenuOpen(false);
+        mobileMenuBtnRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [mobileMenuOpen]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const el = document.getElementById('hardware');
-    el?.scrollIntoView({ behavior: 'smooth' });
+    scrollElementIntoView(el);
+    setMobileMenuOpen(false);
   };
 
   const handleHeaderActionClick = () => {
     if (storefront.id === 'truenorth') {
       const el = document.getElementById('locations');
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth' });
+        scrollElementIntoView(el);
         return;
       }
     }
@@ -72,7 +88,7 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center gap-7 lg:gap-10">
           <a
             href="#top"
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2.5 min-h-[36px] whitespace-nowrap shrink-0"
           >
             <StorefrontLogo storefront={storefront} />
             <span className="flex flex-col leading-none">
@@ -105,7 +121,7 @@ export const Header: React.FC<HeaderProps> = ({
                   }
                 }}
                 style={{ color: theme.isLight ? theme.textSecondary : '#CBD5E1' }}
-                className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-1 hover:opacity-100 opacity-90 transition-opacity"
+                className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-2 min-h-[36px] hover:opacity-100 opacity-90 transition-opacity"
               >
                 <span>{link.label}</span>
                 {link.hasDropdown && (
@@ -143,7 +159,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onSearchChange('')}
                 aria-label="Clear search"
                 style={{ color: theme.textMuted }}
-                className="absolute right-1.5 w-7 h-7 flex items-center justify-center rounded-full cursor-pointer"
+                className="absolute right-0.5 w-8 h-8 flex items-center justify-center rounded-full cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -201,6 +217,7 @@ export const Header: React.FC<HeaderProps> = ({
           )}
 
           <button
+            ref={mobileMenuBtnRef}
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
             aria-label="Toggle navigation menu"
@@ -227,7 +244,7 @@ export const Header: React.FC<HeaderProps> = ({
           <form onSubmit={handleSearchSubmit} className="md:hidden relative">
             <Search
               style={{ color: theme.textMuted }}
-              className="w-3.5 h-3.5 absolute left-3.5 top-2.5 pointer-events-none"
+              className="w-3.5 h-3.5 absolute left-3.5 top-3 pointer-events-none"
               aria-hidden="true"
             />
             <input
@@ -241,10 +258,21 @@ export const Header: React.FC<HeaderProps> = ({
                 borderColor: theme.border,
                 color: theme.textPrimary,
               }}
-              className="w-full h-10 rounded-full border pl-9 pr-3 text-xs"
+              className="w-full h-10 rounded-full border pl-9 pr-10 text-xs"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                aria-label="Clear mobile search"
+                style={{ color: theme.textMuted }}
+                className="absolute right-1 top-1 w-8 h-8 flex items-center justify-center rounded-full cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
           </form>
-          <nav aria-label="Mobile navigation" className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <nav aria-label="Mobile navigation" className="flex flex-wrap items-center gap-x-4 gap-y-1">
             {storefront.navLinks.map((link) => (
               <a
                 key={link.label}
@@ -254,7 +282,7 @@ export const Header: React.FC<HeaderProps> = ({
                   setMobileMenuOpen(false);
                 }}
                 style={{ color: theme.textPrimary }}
-                className="text-xs font-medium py-2"
+                className="inline-flex items-center text-xs font-medium py-2 min-h-[40px]"
               >
                 {link.label}
               </a>

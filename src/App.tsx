@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import {
-  clientConfig,
   getTierForQuantity,
   type CatalogProduct,
   type PolicyItem,
@@ -65,14 +64,14 @@ const createInitialQuoteState = (storefrontId: StorefrontId): PersistedQuoteStat
       installationPreference:
         storefrontId === 'truenorth' && cfg.upfitWorkflowOptions
           ? cfg.upfitWorkflowOptions.installationRequirements[0]
-          : clientConfig.deploymentOptions.installationPreferences[0],
+          : cfg.deploymentOptions.installationPreferences[0],
       fleetSize:
         storefrontId === 'northlink' && cfg.northlinkOptions
           ? cfg.northlinkOptions.fleetSizes[1]
           : storefrontId === 'voltdepot' && cfg.chargingOptions
             ? cfg.chargingOptions.fleetSizes[1]
-            : clientConfig.deploymentOptions.fleetSizes[0],
-      rolloutTimeline: clientConfig.deploymentOptions.rolloutTimelines[0],
+            : cfg.deploymentOptions.fleetSizes[0],
+      rolloutTimeline: cfg.deploymentOptions.rolloutTimelines[0],
       additionalEquipmentNotes: '',
       vehicleTypes: cfg.northlinkOptions?.vehicleTypes[0],
       trackingRequirements: cfg.northlinkOptions?.trackingRequirements[0],
@@ -121,16 +120,29 @@ function loadQuoteState(storefrontId: StorefrontId): PersistedQuoteState {
     const raw = window.localStorage.getItem(getStorageKey(storefrontId));
     const defaults = createInitialQuoteState(storefrontId);
     if (!raw) return defaults;
+    const cfg = STOREFRONTS[storefrontId];
     const parsed = JSON.parse(raw) as Partial<PersistedQuoteState>;
     const mergedDeployment = { ...defaults.deployment, ...(parsed.deployment ?? {}) };
-    if (
-      storefrontId === 'northlink' &&
-      STOREFRONTS.northlink.northlinkOptions &&
-      !STOREFRONTS.northlink.northlinkOptions.fleetSizes.includes(mergedDeployment.fleetSize)
-    ) {
+    const allowedFleetSizes =
+      storefrontId === 'northlink' && cfg.northlinkOptions
+        ? cfg.northlinkOptions.fleetSizes
+        : storefrontId === 'voltdepot' && cfg.chargingOptions
+          ? cfg.chargingOptions.fleetSizes
+          : cfg.deploymentOptions.fleetSizes;
+    if (!allowedFleetSizes.includes(mergedDeployment.fleetSize)) {
       mergedDeployment.fleetSize = defaults.deployment.fleetSize;
     }
-    const validSkus = new Set(STOREFRONTS[storefrontId].products.map((p) => p.sku));
+    const allowedInstallPrefs =
+      storefrontId === 'truenorth' && cfg.upfitWorkflowOptions
+        ? cfg.upfitWorkflowOptions.installationRequirements
+        : cfg.deploymentOptions.installationPreferences;
+    if (!allowedInstallPrefs.includes(mergedDeployment.installationPreference)) {
+      mergedDeployment.installationPreference = defaults.deployment.installationPreference;
+    }
+    if (!cfg.deploymentOptions.rolloutTimelines.includes(mergedDeployment.rolloutTimeline)) {
+      mergedDeployment.rolloutTimeline = defaults.deployment.rolloutTimeline;
+    }
+    const validSkus = new Set(cfg.products.map((p) => p.sku));
     const filteredLineItems = Array.isArray(parsed.lineItems)
       ? parsed.lineItems.filter(
           (item) =>
@@ -158,6 +170,9 @@ function loadQuoteState(storefrontId: StorefrontId): PersistedQuoteState {
       typeof parsed.idempotencyKey === 'string' && IDEMPOTENCY_KEY_RE.test(parsed.idempotencyKey.trim())
         ? parsed.idempotencyKey.trim()
         : defaults.idempotencyKey;
+    const submittedMatchesStorefront =
+      isValidSubmittedRecord(parsed.submittedRecord) &&
+      parsed.submittedRecord.payload?.storefrontId === storefrontId;
     return {
       idempotencyKey: persistedKey,
       lineItems: filteredLineItems,
@@ -169,9 +184,7 @@ function loadQuoteState(storefrontId: StorefrontId): PersistedQuoteState {
         parsed.currentStep === 1 || parsed.currentStep === 2 || parsed.currentStep === 3
           ? parsed.currentStep
           : 1,
-      submittedRecord: isValidSubmittedRecord(parsed.submittedRecord)
-        ? parsed.submittedRecord
-        : null,
+      submittedRecord: submittedMatchesStorefront ? parsed.submittedRecord ?? null : null,
     };
   } catch {
     return createInitialQuoteState(storefrontId);
@@ -201,7 +214,9 @@ export default function App() {
     loadQuoteState(getStorefrontFromLocation())
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [selectedCategory, setSelectedCategory] = useState<string>('All Hardware');
+  const [selectedCategory, setSelectedCategory] = useState<string>(
+    () => STOREFRONTS[getStorefrontFromLocation()].defaultCategory
+  );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSpecsProduct, setActiveSpecsProduct] = useState<CatalogProduct | null>(null);
   const [activePolicy, setActivePolicy] = useState<PolicyItem | null>(null);
@@ -438,7 +453,7 @@ export default function App() {
           backgroundColor: activeStorefront.theme.ctaBg,
           color: activeStorefront.theme.ctaText,
         }}
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:px-4 focus:py-2 focus:rounded-md focus:text-xs focus:font-semibold"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:inline-flex focus:items-center focus:min-h-[40px] focus:px-4 focus:py-2 focus:rounded-md focus:text-xs focus:font-semibold"
       >
         Skip to main content
       </a>
@@ -446,6 +461,7 @@ export default function App() {
       <StorefrontSwitcher activeId={storefrontId} onSelect={handleSelectStorefront} />
 
       <Header
+        key={`header-${activeStorefront.id}`}
         storefront={activeStorefront}
         lineItemCount={quoteState.lineItems.length}
         searchQuery={searchQuery}
@@ -456,6 +472,7 @@ export default function App() {
 
       <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
         <HeroSection
+          key={`hero-${activeStorefront.id}`}
           storefront={activeStorefront}
           deployment={quoteState.deployment}
           onUpdateDeployment={handleUpdateDeployment}
@@ -468,6 +485,7 @@ export default function App() {
         />
 
         <CategoryShowcase
+          key={`cats-${activeStorefront.id}`}
           storefront={activeStorefront}
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
@@ -475,10 +493,12 @@ export default function App() {
         />
 
         <HardwareCatalog
+          key={`catalog-${activeStorefront.id}`}
           storefrontId={activeStorefront.id}
           theme={activeStorefront.theme}
           products={activeStorefront.products}
           categories={activeStorefront.categories}
+          currency={activeStorefront.currency}
           demoNote={activeStorefront.demoNote}
           catalogKicker={activeStorefront.catalogKicker}
           catalogTitle={activeStorefront.catalogTitle}
@@ -494,13 +514,15 @@ export default function App() {
         />
 
         <ProcessSection
+          key={`process-${activeStorefront.id}`}
           theme={activeStorefront.theme}
           steps={activeStorefront.processSteps}
         />
 
-        <SpecAssistSection storefront={activeStorefront} />
+        <SpecAssistSection key={`spec-${activeStorefront.id}`} storefront={activeStorefront} />
 
         <PoliciesSection
+          key={`policies-${activeStorefront.id}`}
           storefrontId={activeStorefront.id}
           theme={activeStorefront.theme}
           policies={activeStorefront.policies}
@@ -512,6 +534,7 @@ export default function App() {
       </main>
 
       <Footer
+        key={`footer-${activeStorefront.id}`}
         storefront={activeStorefront}
         onOpenDrawer={() => setDrawerOpen(true)}
         onSelectStorefront={handleSelectStorefront}
@@ -520,6 +543,9 @@ export default function App() {
       <Suspense fallback={null}>
         {activeSpecsProduct && (
           <ProductSpecsModal
+            key={`specs-${activeStorefront.id}-${activeSpecsProduct.sku}`}
+            storefrontId={activeStorefront.id}
+            currency={activeStorefront.currency}
             theme={activeStorefront.theme}
             product={activeSpecsProduct}
             vehicleGroups={quoteState.vehicleGroups}
@@ -530,6 +556,7 @@ export default function App() {
 
         {activePolicy && (
           <PolicyModal
+            key={`policy-${activeStorefront.id}-${activePolicy.id}`}
             theme={activeStorefront.theme}
             policy={activePolicy}
             onClose={() => setActivePolicy(null)}
@@ -538,6 +565,7 @@ export default function App() {
 
         {drawerOpen && (
           <QuoteDrawer
+            key={`drawer-${activeStorefront.id}`}
             storefront={activeStorefront}
             isOpen={drawerOpen}
             onClose={() => setDrawerOpen(false)}

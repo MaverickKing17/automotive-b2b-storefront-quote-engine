@@ -10,6 +10,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { StorefrontConfig, TrustPillar } from '../data/storefronts';
+import { scrollElementIntoView } from '../utils/scrollUtils';
 
 interface CategoryShowcaseProps {
   storefront: StorefrontConfig;
@@ -143,7 +144,7 @@ export const NeedAdviceCard: React.FC<{
         <a
           href="#spec-assist"
           style={{ color: accent }}
-          className="inline-flex items-center gap-1.5 text-xs font-semibold hover:underline underline-offset-4"
+          className="inline-flex items-center gap-1.5 py-1.5 min-h-[36px] text-xs font-semibold hover:underline underline-offset-4"
         >
           <span>Ask Spec Assist</span>
           <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -152,7 +153,7 @@ export const NeedAdviceCard: React.FC<{
           type="button"
           onClick={onOpenDrawer}
           style={{ color: theme.textPrimary }}
-          className="text-xs font-medium hover:underline underline-offset-4 cursor-pointer"
+          className="inline-flex items-center py-1.5 min-h-[36px] text-xs font-medium hover:underline underline-offset-4 cursor-pointer"
         >
           Contact Us →
         </button>
@@ -181,7 +182,7 @@ export const CategoryShowcase: React.FC<CategoryShowcaseProps> = ({
     }
     onSelectCategory(category);
     const el = document.getElementById('hardware');
-    el?.scrollIntoView({ behavior: 'smooth' });
+    scrollElementIntoView(el);
   };
 
   return (

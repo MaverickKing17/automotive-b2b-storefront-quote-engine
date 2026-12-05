@@ -1,12 +1,16 @@
 import {
-  clientConfig,
-  evaluateVehicleFitment,
   formatCad,
   getNormalizedProductMetadata,
   getTier1Price,
   type CatalogProduct,
+  type CompatibilityMatrixEntry,
 } from '../data/clientConfig';
-import { STOREFRONTS, type StorefrontId } from '../data/storefronts';
+import {
+  evaluateStorefrontVehicleFitment,
+  STOREFRONTS,
+  type StorefrontConfig,
+  type StorefrontId,
+} from '../data/storefronts';
 
 export interface SpecAssistSectionBlock {
   title: string;
@@ -244,20 +248,20 @@ function isSpecOnlyTruckQuery(query: string): boolean {
 
 function matchesMatrixEntry(
   query: string,
-  catalog: CatalogProduct[]
+  storefront: StorefrontConfig
 ): {
-  entry?: (typeof clientConfig.compatibilityMatrix)[number];
+  entry?: CompatibilityMatrixEntry;
   mentionedProducts: CatalogProduct[];
 } {
   const q = normalizeText(query);
-  const mentionedProducts = extractMentionedSkus(query, catalog);
+  const mentionedProducts = extractMentionedSkus(query, storefront.products);
 
-  for (const entry of clientConfig.compatibilityMatrix) {
+  for (const entry of storefront.compatibilityMatrix) {
     const hasYear = q.includes(normalizeText(entry.year));
     const hasMake = q.includes(normalizeText(entry.make));
     const hasModel = q.includes(normalizeText(entry.model));
     const normalizedClass = normalizeText(entry.vehicleClass);
-    const mentionedOtherClass = clientConfig.fitmentOptions.vehicleClasses.some((vc) => {
+    const mentionedOtherClass = storefront.fitmentOptions.vehicleClasses.some((vc) => {
       const n = normalizeText(vc);
       return n !== normalizedClass && q.includes(n);
     });
@@ -457,18 +461,18 @@ function findMatchingProducts(
   };
 }
 
-function formatPricingBullet(product: CatalogProduct): string {
+function formatPricingBullet(product: CatalogProduct, currency = 'CAD'): string {
   const tier1 = getTier1Price(product);
   const tier2 = product.tiers[1];
   const tier3 = product.tiers[2];
-  const parts = [`${product.sku}: 1–9 Units: ${formatCad(tier1)} / ${product.unitLabel}`];
+  const parts = [`${product.sku}: 1–9 Units: ${formatCad(tier1, currency)} / ${product.unitLabel}`];
   if (tier2 && tier2.unitPrice !== null) {
-    parts.push(`${tier2.label}: ${formatCad(tier2.unitPrice)} / ${product.unitLabel}`);
+    parts.push(`${tier2.label}: ${formatCad(tier2.unitPrice, currency)} / ${product.unitLabel}`);
   }
   if (tier3) {
     parts.push(
       tier3.unitPrice !== null
-        ? `${tier3.label}: ${formatCad(tier3.unitPrice)} / ${product.unitLabel}`
+        ? `${tier3.label}: ${formatCad(tier3.unitPrice, currency)} / ${product.unitLabel}`
         : `${tier3.label}: ${tier3.formalQuoteText ?? 'Subject to formal fleet quote'}`
     );
   }
@@ -479,13 +483,20 @@ function formatPowerInterfaceBullet(product: CatalogProduct): string {
   return `${product.sku}: Power ${product.specs.power} · Interface ${product.specs.interface} · Rating ${product.specs.ipRating}`;
 }
 
-function formatProductTypeMismatchNote(product: CatalogProduct): string {
+function formatProductTypeMismatchNote(
+  product: CatalogProduct,
+  requestedTypes: ProductTypeRule[] = []
+): string {
+  const targetDesc =
+    requestedTypes.length > 0
+      ? requestedTypes.map((r) => r.label).join(' or ')
+      : 'requested product type';
   const lower = product.name.toLowerCase();
-  if (lower.includes('gateway')) return 'telematics gateway, not a dashcam';
-  if (lower.includes('radar')) return 'blind-spot radar kit, not a dashcam';
-  if (lower.includes('fatigue') || lower.includes('sensor')) return 'cabin sensor, not a dashcam';
-  if (lower.includes('harness') || lower.includes('splitter')) return 'wiring harness, not a dashcam';
-  return `${product.category}, not a dashcam`;
+  if (lower.includes('gateway')) return `telematics gateway, not a ${targetDesc}`;
+  if (lower.includes('radar')) return `blind-spot radar kit, not a ${targetDesc}`;
+  if (lower.includes('fatigue') || lower.includes('sensor')) return `cabin sensor, not a ${targetDesc}`;
+  if (lower.includes('harness') || lower.includes('splitter')) return `wiring harness, not a ${targetDesc}`;
+  return `${product.category}, not a ${targetDesc}`;
 }
 
 function buildStructuredResponse(params: {
@@ -518,8 +529,7 @@ function buildStructuredResponse(params: {
 
 function buildFitmentNoteForProducts(
   query: string,
-  products: CatalogProduct[],
-  storefrontId: StorefrontId
+  products: CatalogProduct[]
 ): { items: string[]; isWarning: boolean } {
   const asksClass8 = CLASS_8_QUERY_PATTERN.test(query);
   const items: string[] = [];
@@ -532,12 +542,8 @@ function buildFitmentNoteForProducts(
     const meta = getNormalizedProductMetadata(p);
     if (meta.compatibilityProfile.deploymentEnvironment === 'stationary-depot') {
       items.push(`${p.sku}: Not Compatible for on-vehicle chassis mounting (stationary depot equipment).`);
-    } else if (storefrontId === 'astrateq') {
-      items.push(`${p.sku}: ${meta.compatibilityProfile.scopeNote}`);
     } else {
-      items.push(
-        `${p.sku}: Vehicle-specific chassis fitment is not verified in the demonstration catalogue and requires supplier confirmation.`
-      );
+      items.push(`${p.sku}: ${meta.compatibilityProfile.scopeNote}`);
     }
   }
 
@@ -577,6 +583,20 @@ export function answerSpecAssistQuestion(
 
   const explicitSkus = extractMentionedSkus(query, catalog);
 
+  const boundedRangeSkus = catalog.filter((p) => /\d+\s*[–-]\s*\d+\s*v/i.test(p.specs.power));
+  const nominalOnlySkus = catalog.filter((p) => !/\d+\s*[–-]\s*\d+\s*v/i.test(p.specs.power));
+  const formatVoltageSummary = () => {
+    const boundedText =
+      boundedRangeSkus.length > 0
+        ? `Bounded numeric DC ranges: ${boundedRangeSkus.map((p) => `${p.sku} (${p.specs.power})`).join(', ')}.`
+        : `No SKU in the ${storefront.brandName} demonstration catalogue publishes a numeric min/max DC voltage window.`;
+    const nominalText =
+      nominalOnlySkus.length > 0
+        ? `Nominal/service values only: ${nominalOnlySkus.map((p) => `${p.sku} (${p.specs.power})`).join(', ')}.`
+        : '';
+    return [boundedText, nominalText].filter(Boolean).join(' ');
+  };
+
   // 1. Missing electrical limits (e.g. maximum supported voltage when unpublished)
   if (MAX_VOLTAGE_QUERY_PATTERN.test(query)) {
     const targets =
@@ -591,9 +611,7 @@ export function answerSpecAssistQuestion(
               ? `${p.sku}: Published range is "${p.specs.power}" only (surge/peak transient limits unpublished).`
               : `${p.sku}: Published nominal value is "${p.specs.power}" only (no numeric min/max or peak surge limits published).`;
           })
-        : [
-            'In the Astrateq demonstration catalogue, only AST-208 lists a numeric range (9–32V DC). AST-104, AST-316, AST-537, and AST-640 list nominal "12V/24V" only, and AST-422 lists "wide-range DC".',
-          ];
+        : [`In the ${storefront.brandName} demonstration catalogue: ${formatVoltageSummary()}`];
 
     return buildStructuredResponse({
       sections: [
@@ -617,8 +635,8 @@ export function answerSpecAssistQuestion(
           title: 'Pricing shown',
           items:
             targetList.length > 0
-              ? targetList.map(formatPricingBullet)
-              : ['Specify a product SKU to view CAD volume tiers.'],
+              ? targetList.map((p) => formatPricingBullet(p, storefront.currency))
+              : [`Specify a product SKU to view ${storefront.currency} volume tiers.`],
         },
         {
           title: 'Supplier confirmation needed',
@@ -667,8 +685,8 @@ export function answerSpecAssistQuestion(
           title: 'Pricing shown',
           items:
             targetList.length > 0
-              ? targetList.map(formatPricingBullet)
-              : ['Specify a SKU to display sample CAD pricing tiers.'],
+              ? targetList.map((p) => formatPricingBullet(p, storefront.currency))
+              : [`Specify a SKU to display sample ${storefront.currency} pricing tiers.`],
         },
         {
           title: 'Supplier confirmation needed',
@@ -721,8 +739,10 @@ export function answerSpecAssistQuestion(
           title: 'Pricing shown',
           items:
             targetList.length > 0
-              ? targetList.map(formatPricingBullet)
-              : ['Specify a product or harness SKU (such as AST-640) to view sample CAD tiers.'],
+              ? targetList.map((p) => formatPricingBullet(p, storefront.currency))
+              : [
+                  `Specify a product or accessory SKU (such as ${storefront.recommendedAddonSku}) to view sample ${storefront.currency} tiers.`,
+                ],
         },
         {
           title: 'Supplier confirmation needed',
@@ -743,6 +763,22 @@ export function answerSpecAssistQuestion(
     (FITMENT_INTENT_PATTERN.test(query) || VEHICLE_MENTION_PATTERN.test(query))
   ) {
     const targetList = explicitSkus.slice(0, 3);
+    const matrixSummaryNote =
+      storefront.compatibilityMatrix.length > 0
+        ? `Published sample matrix records exist only for exact combinations (${storefront.compatibilityMatrix
+            .map(
+              (m) =>
+                `${m.year} ${m.make} ${m.model} ${m.vehicleClass} is ${
+                  m.status === 'verified' && m.compatibleSkus?.length
+                    ? `Verified for ${m.compatibleSkus.join(' and ')}`
+                    : m.status === 'not-compatible'
+                      ? 'Not Compatible'
+                      : 'Requires Confirmation'
+                }`
+            )
+            .join('; ')}).`
+        : `No vehicle combination is pre-verified in the published ${storefront.brandName} sample matrix; supplier confirmation is required for every chassis.`;
+
     return buildStructuredResponse({
       sections: [
         {
@@ -763,7 +799,7 @@ export function answerSpecAssistQuestion(
           title: 'Fitment status',
           items: [
             'Requires Confirmation — compatibility is never inferred across brands, years, or vehicle classes.',
-            'Published sample matrix records exist only for exact combinations (e.g., 2025 Rivian EDV 700 Commercial EV is Verified for AST-104 and AST-640; 2025 Ford Transit 350 Cargo Van is Requires Confirmation).',
+            matrixSummaryNote,
           ],
           tone: 'warning',
         },
@@ -771,8 +807,8 @@ export function answerSpecAssistQuestion(
           title: 'Pricing shown',
           items:
             targetList.length > 0
-              ? targetList.map(formatPricingBullet)
-              : ['Select an exact SKU in the hardware catalogue to review CAD pricing tiers.'],
+              ? targetList.map((p) => formatPricingBullet(p, storefront.currency))
+              : [`Select an exact SKU in the hardware catalogue to review ${storefront.currency} pricing tiers.`],
         },
         {
           title: 'Supplier confirmation needed',
@@ -794,7 +830,7 @@ export function answerSpecAssistQuestion(
     (FITMENT_INTENT_PATTERN.test(query) || VEHICLE_MENTION_PATTERN.test(query));
 
   if (isFitmentQuery) {
-    const matrixResult = matchesMatrixEntry(query, catalog);
+    const matrixResult = matchesMatrixEntry(query, storefront);
     const mentionedDepot = explicitSkus.find(
       (p) =>
         getNormalizedProductMetadata(p).compatibilityProfile.deploymentEnvironment ===
@@ -828,7 +864,7 @@ export function answerSpecAssistQuestion(
           },
           {
             title: 'Pricing shown',
-            items: [formatPricingBullet(mentionedDepot)],
+            items: [formatPricingBullet(mentionedDepot, storefront.currency)],
           },
           {
             title: 'Supplier confirmation needed',
@@ -848,7 +884,8 @@ export function answerSpecAssistQuestion(
       const entry = matrixResult.entry;
       const requestedProduct = explicitSkus[0];
       const requestedSku = requestedProduct?.sku;
-      const evalResult = evaluateVehicleFitment(
+      const evalResult = evaluateStorefrontVehicleFitment(
+        storefront.id,
         {
           year: entry.year,
           make: entry.make,
@@ -899,7 +936,7 @@ export function answerSpecAssistQuestion(
             },
             {
               title: 'Pricing shown',
-              items: targetProducts.map(formatPricingBullet),
+              items: targetProducts.map((p) => formatPricingBullet(p, storefront.currency)),
             },
             {
               title: 'Supplier confirmation needed',
@@ -937,7 +974,7 @@ export function answerSpecAssistQuestion(
               title: 'Pricing shown',
               items:
                 cited.length > 0
-                  ? cited.map(formatPricingBullet)
+                  ? cited.map((p) => formatPricingBullet(p, storefront.currency))
                   : ['Not applicable — incompatible SKU.'],
             },
             {
@@ -980,8 +1017,8 @@ export function answerSpecAssistQuestion(
             title: 'Pricing shown',
             items:
               targetProducts.length > 0
-                ? targetProducts.map(formatPricingBullet)
-                : ['Select a hardware SKU in the catalogue to inspect sample CAD pricing tiers.'],
+                ? targetProducts.map((p) => formatPricingBullet(p, storefront.currency))
+                : [`Select a hardware SKU in the catalogue to inspect sample ${storefront.currency} pricing tiers.`],
           },
           {
             title: 'Supplier confirmation needed',
@@ -1024,7 +1061,7 @@ export function answerSpecAssistQuestion(
             asksClass8
               ? 'Class 8 fitment requires supplier confirmation.'
               : 'Requires Confirmation (missing compatibility data) — no published record exists for this vehicle in the sample matrix.',
-            clientConfig.specAssistEscalationText,
+            storefront.specAssistEscalationText,
           ],
           tone: 'warning',
         },
@@ -1032,8 +1069,8 @@ export function answerSpecAssistQuestion(
           title: 'Pricing shown',
           items:
             citedProducts.length > 0
-              ? citedProducts.map(formatPricingBullet)
-              : ['Select any SKU from the catalogue to view sample CAD tiers.'],
+              ? citedProducts.map((p) => formatPricingBullet(p, storefront.currency))
+              : [`Select any SKU from the catalogue to view sample ${storefront.currency} tiers.`],
         },
         {
           title: 'Supplier confirmation needed',
@@ -1081,7 +1118,7 @@ export function answerSpecAssistQuestion(
       });
     }
 
-    const fitmentInfo = buildFitmentNoteForProducts(query, compareList, storefrontId);
+    const fitmentInfo = buildFitmentNoteForProducts(query, compareList);
     return buildStructuredResponse({
       sections: [
         {
@@ -1099,7 +1136,7 @@ export function answerSpecAssistQuestion(
         },
         {
           title: 'Pricing shown',
-          items: compareList.map(formatPricingBullet),
+          items: compareList.map((p) => formatPricingBullet(p, storefront.currency)),
         },
         {
           title: 'Supplier confirmation needed',
@@ -1119,7 +1156,7 @@ export function answerSpecAssistQuestion(
   }
 
   // 7. Missing metadata queries (stock, OEM manufacturer, wiring diagrams, environmental limits, dimensions, weight, warranty)
-  const { directMatches, related24vProducts } = findMatchingProducts(query, catalog);
+  const { directMatches, related24vProducts, requestedTypes } = findMatchingProducts(query, catalog);
   if (OTHER_UNAVAILABLE_META_PATTERN.test(query)) {
     const targetList = directMatches.slice(0, 2);
     return buildStructuredResponse({
@@ -1142,7 +1179,7 @@ export function answerSpecAssistQuestion(
           title: 'Fitment status',
           items:
             targetList.length > 0
-              ? buildFitmentNoteForProducts(query, targetList, storefrontId).items
+              ? buildFitmentNoteForProducts(query, targetList).items
               : ['Submit exact vehicle details at RFQ for fitment review.'],
           tone: 'warning',
         },
@@ -1150,8 +1187,8 @@ export function answerSpecAssistQuestion(
           title: 'Pricing shown',
           items:
             targetList.length > 0
-              ? targetList.map(formatPricingBullet)
-              : ['Select a SKU in the hardware catalogue to view sample CAD pricing tiers.'],
+              ? targetList.map((p) => formatPricingBullet(p, storefront.currency))
+              : [`Select a SKU in the hardware catalogue to view sample ${storefront.currency} pricing tiers.`],
         },
         {
           title: 'Supplier confirmation needed',
@@ -1184,12 +1221,12 @@ export function answerSpecAssistQuestion(
         },
         {
           title: 'Fitment status',
-          items: buildFitmentNoteForProducts(query, targetList, storefrontId).items,
+          items: buildFitmentNoteForProducts(query, targetList).items,
           tone: 'warning',
         },
         {
           title: 'Pricing shown',
-          items: targetList.map(formatPricingBullet),
+          items: targetList.map((p) => formatPricingBullet(p, storefront.currency)),
         },
         {
           title: 'Supplier confirmation needed',
@@ -1221,7 +1258,7 @@ export function answerSpecAssistQuestion(
         title: 'Related 24V products',
         items: related24vProducts.map(
           (p) =>
-            `${p.sku} — ${p.name} (${p.specs.power} · ${p.specs.interface}; ${formatProductTypeMismatchNote(p)})`
+            `${p.sku} — ${p.name} (${p.specs.power} · ${p.specs.interface}; ${formatProductTypeMismatchNote(p, requestedTypes)})`
         ),
         tone: 'muted',
       });
@@ -1244,7 +1281,7 @@ export function answerSpecAssistQuestion(
   const topMatches = directMatches.slice(0, 3);
   const asks24v = /\b24v\b/i.test(query);
   const asksClass8 = CLASS_8_QUERY_PATTERN.test(query);
-  const fitmentInfo = buildFitmentNoteForProducts(query, topMatches, storefrontId);
+  const fitmentInfo = buildFitmentNoteForProducts(query, topMatches);
 
   const powerItems = topMatches.map(formatPowerInterfaceBullet);
   if (asks24v || asksClass8) {
@@ -1265,7 +1302,7 @@ export function answerSpecAssistQuestion(
       title: 'Related 24V products',
       items: related24vProducts.map(
         (p) =>
-          `${p.sku} — ${p.name} (${p.specs.power} · ${p.specs.interface}; ${formatProductTypeMismatchNote(p)})`
+          `${p.sku} — ${p.name} (${p.specs.power} · ${p.specs.interface}; ${formatProductTypeMismatchNote(p, requestedTypes)})`
       ),
       tone: 'muted',
     });
@@ -1283,7 +1320,7 @@ export function answerSpecAssistQuestion(
     },
     {
       title: 'Pricing shown',
-      items: topMatches.map(formatPricingBullet),
+      items: topMatches.map((p) => formatPricingBullet(p, storefront.currency)),
     },
     {
       title: 'Supplier confirmation needed',

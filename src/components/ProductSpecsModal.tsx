@@ -1,15 +1,22 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { X, Plus, CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
 import {
-  evaluateVehicleFitment,
   formatCad,
   getNormalizedProductMetadata,
   type CatalogProduct,
 } from '../data/clientConfig';
-import type { StorefrontTheme } from '../data/storefronts';
+import {
+  evaluateStorefrontVehicleFitment,
+  STOREFRONTS,
+  type StorefrontId,
+  type StorefrontTheme,
+} from '../data/storefronts';
+import { useDialogAccessibility } from '../utils/useDialogAccessibility';
 import type { VehicleGroup } from '../types/quote';
 
 interface ProductSpecsModalProps {
+  storefrontId?: StorefrontId;
+  currency?: string;
   theme: StorefrontTheme;
   product: CatalogProduct | null;
   vehicleGroups?: VehicleGroup[];
@@ -18,42 +25,42 @@ interface ProductSpecsModalProps {
 }
 
 export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
+  storefrontId = 'astrateq',
+  currency,
   theme,
   product,
   vehicleGroups = [],
   onClose,
   onAddToQuote,
 }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!product) return;
-    const prevFocused = document.activeElement as HTMLElement | null;
-    closeBtnRef.current?.focus();
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      window.removeEventListener('keydown', handleKey);
-      prevFocused?.focus?.();
-    };
-  }, [product, onClose]);
+  useDialogAccessibility({
+    isOpen: Boolean(product),
+    dialogRef,
+    initialFocusRef: closeBtnRef,
+    onClose,
+  });
 
   if (!product) return null;
 
+  const activeStorefront = STOREFRONTS[storefrontId] ?? STOREFRONTS.astrateq;
+  const activeCurrency = currency ?? activeStorefront.currency;
   const infoColor = theme.isLight ? theme.accentPrimary : theme.accentInfo;
   const meta = getNormalizedProductMetadata(product);
 
-  const isDepotProduct = product.category === 'EV Power & Diagnostics';
+  const isDepotProduct = meta.compatibilityProfile.deploymentEnvironment === 'stationary-depot';
   const groupEvaluations = vehicleGroups.map((g) => ({
     group: g,
-    eval: evaluateVehicleFitment(g, g.powerSource, product.sku),
+    eval: evaluateStorefrontVehicleFitment(storefrontId, g, g.powerSource, product.sku),
   }));
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="specs-modal-title"
@@ -247,7 +254,7 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
               style={{ color: infoColor }}
               className="text-xs font-mono-tech uppercase tracking-wider mb-3"
             >
-              Volume Pricing Tiers (Sample CAD · Per {product.unitLabel})
+              Volume Pricing Tiers (Sample {activeCurrency} · Per {product.unitLabel})
             </h4>
             <div style={{ borderColor: theme.border }} className="border overflow-x-auto">
               <table className="w-full text-left text-sm">
@@ -261,7 +268,7 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
                 >
                   <tr>
                     <th className="px-4 py-2.5 font-medium">Quantity Tier</th>
-                    <th className="px-4 py-2.5 font-medium text-right">Rate (CAD)</th>
+                    <th className="px-4 py-2.5 font-medium text-right">Rate ({activeCurrency})</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y" style={{ borderColor: theme.border }}>
@@ -273,7 +280,7 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
                       <td className="px-4 py-3 font-mono-tech">{tier.label}</td>
                       <td className="px-4 py-3 font-mono-tech text-right">
                         {tier.unitPrice !== null
-                          ? `${formatCad(tier.unitPrice)} / ${product.unitLabel}`
+                          ? `${formatCad(tier.unitPrice, activeCurrency)} / ${product.unitLabel}`
                           : tier.formalQuoteText}
                       </td>
                     </tr>
@@ -291,7 +298,7 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
               type="button"
               onClick={onClose}
               style={{ color: theme.textSecondary }}
-              className="px-4 py-2 text-xs font-medium cursor-pointer"
+              className="px-4 py-2 min-h-[36px] text-xs font-medium cursor-pointer"
             >
               Close
             </button>

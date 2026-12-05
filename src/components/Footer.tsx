@@ -1,6 +1,7 @@
 import React from 'react';
 import { STOREFRONTS, STOREFRONT_ORDER, type StorefrontConfig, type StorefrontId } from '../data/storefronts';
 import { checkSupplierConfigurationCompleteness } from '../data/supplierConfig';
+import { scrollWindowToTop } from '../utils/scrollUtils';
 import { StorefrontLogo } from './BlueprintArtwork';
 
 interface FooterProps {
@@ -53,14 +54,14 @@ export const Footer: React.FC<FooterProps> = ({
           <nav
             aria-label="Footer navigation"
             style={{ color: footerBodyColor }}
-            className="flex flex-wrap items-center gap-x-6 gap-y-2 text-xs font-medium"
+            className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs font-medium"
           >
             <a
               href="#hardware"
               className={
                 isAstrateq
-                  ? 'py-1 hover:text-[#F3F6FA] transition-colors'
-                  : 'py-1 hover:opacity-100 opacity-85 transition-opacity'
+                  ? 'inline-flex items-center py-2 min-h-[36px] hover:text-[#F3F6FA] transition-colors'
+                  : 'inline-flex items-center py-2 min-h-[36px] hover:opacity-100 opacity-85 transition-opacity'
               }
             >
               Hardware
@@ -69,8 +70,8 @@ export const Footer: React.FC<FooterProps> = ({
               href="#fitment"
               className={
                 isAstrateq
-                  ? 'py-1 hover:text-[#F3F6FA] transition-colors'
-                  : 'py-1 hover:opacity-100 opacity-85 transition-opacity'
+                  ? 'inline-flex items-center py-2 min-h-[36px] hover:text-[#F3F6FA] transition-colors'
+                  : 'inline-flex items-center py-2 min-h-[36px] hover:opacity-100 opacity-85 transition-opacity'
               }
             >
               Fitment
@@ -79,8 +80,8 @@ export const Footer: React.FC<FooterProps> = ({
               href="#spec-assist"
               className={
                 isAstrateq
-                  ? 'py-1 hover:text-[#F3F6FA] transition-colors'
-                  : 'py-1 hover:opacity-100 opacity-85 transition-opacity'
+                  ? 'inline-flex items-center py-2 min-h-[36px] hover:text-[#F3F6FA] transition-colors'
+                  : 'inline-flex items-center py-2 min-h-[36px] hover:opacity-100 opacity-85 transition-opacity'
               }
             >
               Spec Assist
@@ -89,8 +90,8 @@ export const Footer: React.FC<FooterProps> = ({
               href="#policies"
               className={
                 isAstrateq
-                  ? 'py-1 hover:text-[#F3F6FA] transition-colors'
-                  : 'py-1 hover:opacity-100 opacity-85 transition-opacity'
+                  ? 'inline-flex items-center py-2 min-h-[36px] hover:text-[#F3F6FA] transition-colors'
+                  : 'inline-flex items-center py-2 min-h-[36px] hover:opacity-100 opacity-85 transition-opacity'
               }
             >
               Policies &amp; Support
@@ -99,7 +100,7 @@ export const Footer: React.FC<FooterProps> = ({
               type="button"
               onClick={onOpenDrawer}
               style={{ color: theme.accentPrimary }}
-              className="py-1 font-semibold hover:underline underline-offset-4 cursor-pointer"
+              className="inline-flex items-center py-2 min-h-[36px] font-semibold hover:underline underline-offset-4 cursor-pointer"
             >
               Request Fleet Quote
             </button>
@@ -121,16 +122,17 @@ export const Footer: React.FC<FooterProps> = ({
                 <a
                   key={id}
                   href={`?store=${id}`}
+                  aria-current={active ? 'page' : undefined}
                   onClick={(e) => {
                     e.preventDefault();
                     onSelectStorefront(id);
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    scrollWindowToTop();
                   }}
                   style={{
                     color: active ? theme.accentPrimary : footerBodyColor,
                     fontWeight: active ? 700 : 500,
                   }}
-                  className="py-1 hover:underline underline-offset-4"
+                  className="inline-flex items-center py-2 min-h-[36px] hover:underline underline-offset-4"
                 >
                   {cfg.badgeNumber}. {cfg.shortLabel}
                 </a>

@@ -1,14 +1,17 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Plus, FileText, CheckCircle2, AlertTriangle, XCircle, Info } from 'lucide-react';
 import {
-  clientConfig,
-  evaluateVehicleFitment,
   formatCad,
   getNormalizedProductMetadata,
   getTier1Price,
   type CatalogProduct,
 } from '../data/clientConfig';
-import type { StorefrontId, StorefrontTheme } from '../data/storefronts';
+import {
+  evaluateStorefrontVehicleFitment,
+  STOREFRONTS,
+  type StorefrontId,
+  type StorefrontTheme,
+} from '../data/storefronts';
 import type { FitmentStatus, QuoteLineItem, VehicleGroup } from '../types/quote';
 import { ProductSchematic } from './BlueprintArtwork';
 
@@ -17,6 +20,7 @@ interface HardwareCatalogProps {
   theme: StorefrontTheme;
   products: CatalogProduct[];
   categories: string[];
+  currency?: string;
   demoNote?: string;
   catalogKicker?: string;
   catalogTitle?: string;
@@ -35,9 +39,11 @@ type CardFitmentTone = 'neutral' | 'verified' | 'warning' | 'not-compatible';
 
 function getCardCompatibilityState(
   product: CatalogProduct,
-  vehicleGroups: VehicleGroup[]
+  vehicleGroups: VehicleGroup[],
+  storefrontId: StorefrontId
 ): { tone: CardFitmentTone; status: FitmentStatus; label: string } {
-  if (product.category === 'EV Power & Diagnostics') {
+  const meta = getNormalizedProductMetadata(product);
+  if (meta.compatibilityProfile.deploymentEnvironment === 'stationary-depot') {
     if (vehicleGroups.length > 0) {
       return {
         tone: 'not-compatible',
@@ -58,7 +64,9 @@ function getCardCompatibilityState(
       label: 'Select vehicle to check fitment',
     };
   }
-  const evals = vehicleGroups.map((g) => evaluateVehicleFitment(g, g.powerSource, product.sku));
+  const evals = vehicleGroups.map((g) =>
+    evaluateStorefrontVehicleFitment(storefrontId, g, g.powerSource, product.sku)
+  );
   if (evals.some((e) => e.status === 'not-compatible')) {
     return {
       tone: 'not-compatible',
@@ -132,11 +140,12 @@ const ProductCardMedia: React.FC<{
 };
 
 export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
-  storefrontId,
+  storefrontId = 'astrateq',
   theme,
   products,
   categories,
-  demoNote = clientConfig.brand.demoNote,
+  currency,
+  demoNote,
   catalogKicker = '02 · Hardware Catalog',
   catalogTitle = 'Commercial Fleet Hardware',
   catalogSubtitle,
@@ -149,7 +158,12 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
   onAddToQuote,
   onViewSpecs,
 }) => {
+  const activeStorefront = STOREFRONTS[storefrontId] ?? STOREFRONTS.astrateq;
+  const activeCurrency = currency ?? activeStorefront.currency;
+  const resolvedDemoNote = demoNote ?? activeStorefront.demoNote;
+  const resolvedCatalogSubtitle = catalogSubtitle ?? activeStorefront.catalogSubtitle;
   const isAstrateq = storefrontId === 'astrateq';
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredProducts = products.filter((p) => {
@@ -201,7 +215,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
               {catalogTitle}
             </h2>
             <p style={{ color: theme.textSecondary }} className="mt-2 text-sm">
-              {catalogSubtitle ?? clientConfig.catalogHeaderLine}
+              {resolvedCatalogSubtitle}
             </p>
           </div>
           <span
@@ -212,28 +226,51 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
             }}
             className="border px-3 py-1.5 text-xs font-mono-tech break-words"
           >
-            {demoNote}
+            {resolvedDemoNote}
           </span>
         </div>
 
         {/* Category Filter Tabs */}
         <div
-          role="tablist"
-          aria-label="Filter hardware by category"
           style={{ borderColor: theme.border }}
           className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 mb-8"
         >
-          <div className="flex flex-wrap items-center gap-2">
-            {categories.map((cat) => {
+          <div
+            role="tablist"
+            aria-label="Filter hardware by category"
+            className="flex flex-wrap items-center gap-2"
+          >
+            {categories.map((cat, idx) => {
               const active = selectedCategory === cat;
               const activeAccent = theme.isLight ? theme.accentPrimary : theme.accentInfo;
               return (
                 <button
                   key={cat}
+                  ref={(el) => {
+                    tabRefs.current[idx] = el;
+                  }}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  tabIndex={active ? 0 : -1}
                   onClick={() => onSelectCategory(cat)}
+                  onKeyDown={(e) => {
+                    let targetIdx: number | null = null;
+                    if (e.key === 'ArrowRight') {
+                      targetIdx = (idx + 1) % categories.length;
+                    } else if (e.key === 'ArrowLeft') {
+                      targetIdx = (idx - 1 + categories.length) % categories.length;
+                    } else if (e.key === 'Home') {
+                      targetIdx = 0;
+                    } else if (e.key === 'End') {
+                      targetIdx = categories.length - 1;
+                    }
+                    if (targetIdx !== null) {
+                      e.preventDefault();
+                      onSelectCategory(categories[targetIdx]);
+                      tabRefs.current[targetIdx]?.focus();
+                    }
+                  }}
                   style={
                     active
                       ? {
@@ -247,7 +284,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                           borderColor: theme.border,
                         }
                   }
-                  className="rounded-xs border px-3.5 py-2.5 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className="rounded-xs border px-3.5 py-2.5 min-h-[36px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
                 >
                   {cat}
                 </button>
@@ -265,7 +302,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                 type="button"
                 onClick={onClearSearch}
                 style={{ color: theme.textPrimary }}
-                className="underline underline-offset-4 cursor-pointer"
+                className="inline-flex items-center px-2 py-1.5 min-h-[36px] underline underline-offset-4 cursor-pointer"
               >
                 Clear
               </button>
@@ -294,7 +331,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                 borderColor: theme.borderStrong,
                 color: theme.textPrimary,
               }}
-              className="rounded-xs border px-4 py-2 text-xs font-semibold cursor-pointer"
+              className="rounded-xs border px-4 py-2 min-h-[36px] text-xs font-semibold cursor-pointer"
             >
               Reset catalog filters
             </button>
@@ -307,7 +344,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
               const meta = getNormalizedProductMetadata(product);
               const typeClarification = isAstrateq ? getProductTypeClarification(product) : null;
               const compat = isAstrateq
-                ? getCardCompatibilityState(product, vehicleGroups)
+                ? getCardCompatibilityState(product, vehicleGroups, storefrontId)
                 : null;
 
               return (
@@ -471,7 +508,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                           style={{ color: theme.textPrimary }}
                           className="font-mono-tech text-base font-semibold"
                         >
-                          From {formatCad(tier1Price)} / {product.unitLabel}
+                          From {formatCad(tier1Price, activeCurrency)} / {product.unitLabel}
                         </div>
                         {qtyInQuote > 0 && (
                           <span

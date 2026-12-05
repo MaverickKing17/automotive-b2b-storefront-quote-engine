@@ -63,22 +63,50 @@ export function createApiApp() {
     next(err);
   });
 
-  app.get('/api/health', async (_req, res) => {
+  app.get('/api/health', async (req, res) => {
+    const rawStorefront =
+      typeof req.query.storefront === 'string' ? req.query.storefront.trim().toLowerCase() : '';
+    if (rawStorefront && !(rawStorefront in SUPPLIER_CONFIGS)) {
+      res.status(400).json({
+        ok: false,
+        code: 'VALIDATION_ERROR',
+        error: 'Unsupported storefront query parameter.',
+      });
+      return;
+    }
+
     const entries = await readAllRfqEntries().catch(() => []);
-    const emailConfig = getEmailRoutingConfig('astrateq');
     const storageInfo = getStorageBackendInfo();
-    const storefrontId =
-      (emailConfig.pilotStorefrontId as SupplierStorefrontId) in SUPPLIER_CONFIGS
-        ? (emailConfig.pilotStorefrontId as SupplierStorefrontId)
+    const requestedStorefrontId: SupplierStorefrontId =
+      rawStorefront && rawStorefront in SUPPLIER_CONFIGS
+        ? (rawStorefront as SupplierStorefrontId)
         : 'astrateq';
-    const readiness = checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS[storefrontId]);
+
+    const storefrontsStatus = Object.fromEntries(
+      (Object.keys(SUPPLIER_CONFIGS) as SupplierStorefrontId[]).map((id) => {
+        const readiness = checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS[id]);
+        const routing = getEmailRoutingConfig(id);
+        return [
+          id,
+          {
+            supplierConfigurationStatus: readiness.effectiveStatus,
+            supplierPilotReady: readiness.isPilotReady,
+            routingConfigured: routing.configured,
+          },
+        ];
+      })
+    );
+
+    const activeStatus = storefrontsStatus[requestedStorefrontId];
     res.json({
       status: 'ok',
+      storefrontId: requestedStorefrontId,
       persistedRfqCount: entries.length,
-      supplierConfigurationStatus: readiness.effectiveStatus,
-      supplierPilotReady: readiness.isPilotReady,
-      routingConfigured: emailConfig.configured,
+      supplierConfigurationStatus: activeStatus.supplierConfigurationStatus,
+      supplierPilotReady: activeStatus.supplierPilotReady,
+      routingConfigured: activeStatus.routingConfigured,
       storageDurable: storageInfo.durable,
+      storefronts: storefrontsStatus,
     });
   });
 

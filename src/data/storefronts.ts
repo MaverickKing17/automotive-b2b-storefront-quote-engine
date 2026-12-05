@@ -1,9 +1,16 @@
-import { clientConfig, type CatalogProduct, type PolicyItem } from './clientConfig';
+import {
+  clientConfig,
+  evaluateVehicleFitment,
+  type CatalogProduct,
+  type CompatibilityMatrixEntry,
+  type PolicyItem,
+} from './clientConfig';
 import {
   checkSupplierConfigurationCompleteness,
   SUPPLIER_CONFIGS,
   type SupplierConfiguration,
 } from './supplierConfig';
+import type { FitmentEvaluation, PowerSourceOption, VehicleSelection } from '../types/quote';
 
 export type StorefrontId = 'astrateq' | 'northlink' | 'voltdepot' | 'truenorth';
 
@@ -84,6 +91,25 @@ export interface StorefrontConfig {
   demoNote: string;
   categories: string[];
   products: CatalogProduct[];
+  currency: string;
+  webhookUrl: string;
+  fitmentDisclaimer: string;
+  specAssistEscalationText: string;
+  compatibilityMatrix: CompatibilityMatrixEntry[];
+  fitmentOptions: {
+    years: string[];
+    makes: string[];
+    modelsByMake: Record<string, string[]>;
+    allModelsFallback: string[];
+    vehicleClasses: string[];
+  };
+  deploymentOptions: {
+    powerSources: PowerSourceOption[];
+    installationPreferences: string[];
+    fleetSizes: string[];
+    rolloutTimelines: string[];
+    provincesAndRegions: string[];
+  };
   recommendedAddonSku: string;
   installationAddonLabel: string;
   installationAddonNote: string;
@@ -122,6 +148,40 @@ export interface StorefrontConfig {
   theme: StorefrontTheme;
 }
 
+function createStorefrontFitmentOptions() {
+  const modelsByMake: Record<string, string[]> = {};
+  for (const [make, models] of Object.entries(clientConfig.fitmentOptions.modelsByMake)) {
+    modelsByMake[make] = [...models];
+  }
+  return {
+    years: [...clientConfig.fitmentOptions.years],
+    makes: [...clientConfig.fitmentOptions.makes],
+    modelsByMake,
+    allModelsFallback: [...clientConfig.fitmentOptions.allModelsFallback],
+    vehicleClasses: [...clientConfig.fitmentOptions.vehicleClasses],
+  };
+}
+
+function createStorefrontDeploymentOptions(overrides?: {
+  fleetSizes?: string[];
+  installationPreferences?: string[];
+  provincesAndRegions?: string[];
+}) {
+  return {
+    powerSources: [...clientConfig.deploymentOptions.powerSources] as PowerSourceOption[],
+    installationPreferences: overrides?.installationPreferences
+      ? [...overrides.installationPreferences]
+      : [...clientConfig.deploymentOptions.installationPreferences],
+    fleetSizes: overrides?.fleetSizes
+      ? [...overrides.fleetSizes]
+      : [...clientConfig.deploymentOptions.fleetSizes],
+    rolloutTimelines: [...clientConfig.deploymentOptions.rolloutTimelines],
+    provincesAndRegions: overrides?.provincesAndRegions
+      ? [...overrides.provincesAndRegions]
+      : [...clientConfig.deploymentOptions.provincesAndRegions],
+  };
+}
+
 const NORTHLINK_PRODUCTS: CatalogProduct[] = [
   {
     sku: 'NLT-101',
@@ -157,6 +217,12 @@ const NORTHLINK_PRODUCTS: CatalogProduct[] = [
       },
     ],
     recommendedHarnessSku: 'NLT-606',
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample telematics catalogue entry — vehicle chassis and diagnostic bus compatibility require supplier confirmation.',
+    },
     keywords: ['gps', 'tracker', 'telematics', 'lte', 'gnss', 'can', 'gpio', 'ip67', '9-36v'],
   },
   {
@@ -193,6 +259,12 @@ const NORTHLINK_PRODUCTS: CatalogProduct[] = [
       },
     ],
     recommendedHarnessSku: 'NLT-606',
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample ELD terminal entry — cab dock mounting and J1939 ECM compatibility require supplier confirmation.',
+    },
     keywords: ['eld', 'tablet', 'hos', 'dvir', 'compliance', 'cab', 'j1939', 'bluetooth', '12v', '24v'],
   },
   {
@@ -228,6 +300,12 @@ const NORTHLINK_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample asset beacon entry — trailer/container mounting surface and BLE gateway pairing require supplier confirmation.',
+    },
     keywords: ['solar', 'trailer', 'asset', 'beacon', 'container', 'lte-m', 'ble', 'ip68', 'tracking'],
   },
   {
@@ -263,6 +341,12 @@ const NORTHLINK_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample MIMO antenna entry — roof clearance and RF coax routing require supplier confirmation.',
+    },
     keywords: ['antenna', 'mimo', 'roof', 'lte', 'gnss', 'sma', 'connectivity', 'ip67'],
   },
   {
@@ -298,6 +382,12 @@ const NORTHLINK_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample cold-chain probe entry — reefer bulkhead placement and BLE gateway range require supplier confirmation.',
+    },
     keywords: ['reefer', 'temperature', 'cold-chain', 'door', 'probe', 'sensor', 'ble', 'ip68'],
   },
   {
@@ -333,6 +423,12 @@ const NORTHLINK_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'accessory-harness',
+      scopeNote:
+        'Sample Y-splitter harness bundle — OEM diagnostic connector pinout requires supplier confirmation.',
+    },
     keywords: ['harness', 'y-splitter', 'j1939', 'obd', 'obd-ii', 'diagnostic', 'bundle', '12v', '24v'],
   },
 ];
@@ -372,6 +468,14 @@ const VOLTDEPOT_PRODUCTS: CatalogProduct[] = [
       },
     ],
     recommendedHarnessSku: 'VDS-612',
+    compatibilityProfile: {
+      defaultStatus: 'not-compatible',
+      deploymentEnvironment: 'stationary-depot',
+      scopeNote:
+        'Stationary AC depot charging pedestal (208/240V AC). Not compatible with in-vehicle chassis mounting; confirm site electrical capacity via RFQ.',
+      incompatibleReason:
+        'VDS-110 is stationary AC depot charging infrastructure and is not compatible with on-vehicle chassis mounting. Confirm depot electrical service at RFQ instead.',
+    },
     keywords: ['ac', 'pedestal', 'level 2', '19.2kw', 'j1772', 'ocpp', 'nema 4', 'ip65', 'depot'],
   },
   {
@@ -408,6 +512,14 @@ const VOLTDEPOT_PRODUCTS: CatalogProduct[] = [
       },
     ],
     recommendedHarnessSku: 'VDS-612',
+    compatibilityProfile: {
+      defaultStatus: 'not-compatible',
+      deploymentEnvironment: 'stationary-depot',
+      scopeNote:
+        'Stationary 120kW DC fast charger cabinet (480V 3-Phase). Not compatible with in-vehicle chassis mounting; confirm CCS1 vehicle intake and depot service via RFQ.',
+      incompatibleReason:
+        'VDS-220 is a stationary 480V 3-phase DC fast charger cabinet and is not compatible with on-vehicle chassis mounting. Confirm depot electrical service and EV charging compatibility at RFQ.',
+    },
     keywords: ['dc', 'fast', '120kw', 'ccs1', '480v', '3-phase', 'ocpp', 'dispenser', 'depot'],
   },
   {
@@ -444,6 +556,14 @@ const VOLTDEPOT_PRODUCTS: CatalogProduct[] = [
       },
     ],
     recommendedHarnessSku: 'VDS-612',
+    compatibilityProfile: {
+      defaultStatus: 'not-compatible',
+      deploymentEnvironment: 'stationary-depot',
+      scopeNote:
+        'Stationary OCPP site load controller cabinet. Not compatible with in-vehicle chassis mounting; confirm panel feeder architecture at RFQ.',
+      incompatibleReason:
+        'VDS-330 is stationary depot load-management equipment and is not compatible with on-vehicle chassis mounting.',
+    },
     keywords: ['load', 'controller', 'ocpp', 'modbus', 'energy', 'management', 'panel', 'ip65'],
   },
   {
@@ -480,6 +600,14 @@ const VOLTDEPOT_PRODUCTS: CatalogProduct[] = [
       },
     ],
     recommendedHarnessSku: 'VDS-612',
+    compatibilityProfile: {
+      defaultStatus: 'not-compatible',
+      deploymentEnvironment: 'stationary-depot',
+      scopeNote:
+        'Stationary 11.5kW AC depot wallbox (240V AC). Not compatible with in-vehicle chassis mounting; confirm bay breaker capacity at RFQ.',
+      incompatibleReason:
+        'VDS-440 is stationary wall-mounted EVSE hardware and is not compatible with on-vehicle chassis mounting.',
+    },
     keywords: ['wallbox', '11.5kw', '48a', 'level 2', 'ac', 'ocpp', 'nema 4', 'ip66'],
   },
   {
@@ -515,6 +643,14 @@ const VOLTDEPOT_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'not-compatible',
+      deploymentEnvironment: 'stationary-depot',
+      scopeNote:
+        'Stationary concrete-pad site protection bollard. Not on-vehicle hardware.',
+      incompatibleReason:
+        'VDS-550 is stationary concrete-mounted site protection hardware and is not compatible with on-vehicle installation.',
+    },
     keywords: ['bollard', 'steel', 'protection', 'site', 'infrastructure', 'pedestal', 'safety'],
   },
   {
@@ -550,6 +686,14 @@ const VOLTDEPOT_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'not-compatible',
+      deploymentEnvironment: 'stationary-depot',
+      scopeNote:
+        'Stationary electrical panel CT sub-metering bundle (up to 600V 3-Phase). Not on-vehicle hardware.',
+      incompatibleReason:
+        'VDS-612 is stationary electrical switchgear metering hardware and is not compatible with on-vehicle installation.',
+    },
     keywords: ['ct', 'metering', 'sub-metering', 'modbus', 'rs-485', '600v', '3-phase', 'bundle'],
   },
 ];
@@ -589,6 +733,12 @@ const TRUENORTH_PRODUCTS: CatalogProduct[] = [
       },
     ],
     recommendedHarnessSku: 'TNU-530',
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample van shelving kit — roof height, wheelbase, and plusnut anchor spacing require upfitter confirmation.',
+    },
     keywords: ['shelving', 'storage', 'van', 'aluminum', 'drawer', 'upfit', 'cargo'],
   },
   {
@@ -625,6 +775,12 @@ const TRUENORTH_PRODUCTS: CatalogProduct[] = [
       },
     ],
     recommendedHarnessSku: 'TNU-530',
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample LED lightbar entry — roof mounting bracket and upfitter switch interface require supplier confirmation.',
+    },
     keywords: ['lightbar', 'led', 'amber', 'strobe', 'beacon', 'lighting', '12v', '24v', 'ip68'],
   },
   {
@@ -660,6 +816,12 @@ const TRUENORTH_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample bulkhead partition — roof profile and OEM B-pillar airbag clearance require supplier confirmation.',
+    },
     keywords: ['bulkhead', 'partition', 'steel', 'cargo', 'safety', 'divider', 'van'],
   },
   {
@@ -695,6 +857,12 @@ const TRUENORTH_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample drop-down ladder rack — roof load rating and factory rail spacing require supplier confirmation.',
+    },
     keywords: ['ladder', 'rack', 'roof', 'carrier', 'hydraulic', 'aluminum', 'van'],
   },
   {
@@ -730,6 +898,12 @@ const TRUENORTH_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample ultrasonic safety kit — step-bumper cutout spacing and reverse circuit tap require supplier confirmation.',
+    },
     keywords: ['backup', 'alarm', 'ultrasonic', 'parking', 'sensor', 'safety', 'bundle', '12v', '24v', 'ip68'],
   },
   {
@@ -765,6 +939,12 @@ const TRUENORTH_PRODUCTS: CatalogProduct[] = [
         formalQuoteText: 'Subject to formal fleet quote',
       },
     ],
+    compatibilityProfile: {
+      defaultStatus: 'requires-verification',
+      deploymentEnvironment: 'on-vehicle',
+      scopeNote:
+        'Sample 3000W inverter kit — alternator output, auxiliary battery bank, and 12V DC cable gauge require supplier confirmation.',
+    },
     keywords: ['inverter', '3000w', 'power', 'pure sine', 'gfci', 'auxiliary', '12v', 'ac'],
   },
 ];
@@ -839,6 +1019,13 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
     demoNote: 'Demonstration environment — sample catalogue & fitment data',
     categories: [...clientConfig.categories],
     products: clientConfig.products,
+    currency: clientConfig.currency,
+    webhookUrl: clientConfig.webhookUrl,
+    fitmentDisclaimer: clientConfig.fitmentDisclaimer,
+    specAssistEscalationText: clientConfig.specAssistEscalationText,
+    compatibilityMatrix: [...clientConfig.compatibilityMatrix],
+    fitmentOptions: createStorefrontFitmentOptions(),
+    deploymentOptions: createStorefrontDeploymentOptions(),
     recommendedAddonSku: 'AST-640',
     installationAddonLabel: clientConfig.deploymentOptions.installationAddon.label,
     installationAddonNote: clientConfig.deploymentOptions.installationAddon.note,
@@ -972,6 +1159,17 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
       'Connectivity & Harnesses',
     ],
     products: NORTHLINK_PRODUCTS,
+    currency: 'CAD',
+    webhookUrl: '',
+    fitmentDisclaimer:
+      'SAMPLE TELEMATICS FITMENT DATA — NO VEHICLE CHASSIS IS PRE-VERIFIED FOR NORTHLINK TELEMATICS IN DEMO MODE; SUPPLIER CONFIRMATION REQUIRED.',
+    specAssistEscalationText:
+      'No vehicle combination is pre-verified in the NorthLink Telematics demonstration catalogue. Attach the vehicle group or submit it in your RFQ for supplier confirmation.',
+    compatibilityMatrix: [],
+    fitmentOptions: createStorefrontFitmentOptions(),
+    deploymentOptions: createStorefrontDeploymentOptions({
+      fleetSizes: ['1–5 vehicles', '6–25 vehicles', '26–100 vehicles', '100+ vehicles'],
+    }),
     recommendedAddonSku: 'NLT-606',
     installationAddonLabel:
       'Telematics commissioning & Y-harness install coordination — subject to formal fleet quote',
@@ -1071,7 +1269,7 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
       badgeVerifiedText: '#1E3A5F',
       badgeWarnBg: 'rgba(217, 119, 6, 0.10)',
       badgeWarnBorder: 'rgba(217, 119, 6, 0.38)',
-      badgeWarnText: '#B45309',
+      badgeWarnText: '#92400E',
       headerBg: 'rgba(255, 255, 255, 0.96)',
       heroScrimClass:
         'bg-gradient-to-r from-[#F4F7FA]/75 via-[#F4F7FA]/25 via-22% to-transparent',
@@ -1147,6 +1345,17 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
       'Site Infrastructure',
     ],
     products: VOLTDEPOT_PRODUCTS,
+    currency: 'CAD',
+    webhookUrl: '',
+    fitmentDisclaimer:
+      'SAMPLE EVSE DEPOT CATALOGUE DATA — CHARGING PEDESTALS, DISPENSERS & LOAD PANELS REQUIRE SITE ELECTRICAL CONFIRMATION BY THE SUPPLIER.',
+    specAssistEscalationText:
+      'VoltDepot Systems demonstration records require site electrical capacity, bay layout, and vehicle EVSE connector confirmation via RFQ.',
+    compatibilityMatrix: [],
+    fitmentOptions: createStorefrontFitmentOptions(),
+    deploymentOptions: createStorefrontDeploymentOptions({
+      fleetSizes: ['1–5 EVs', '6–25 EVs', '26–100 EVs', '100+ EVs'],
+    }),
     recommendedAddonSku: 'VDS-612',
     installationAddonLabel:
       'Depot electrical site survey & EVSE commissioning coordination — subject to formal fleet quote',
@@ -1237,7 +1446,7 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
       borderStrong: '#2E463D',
       textPrimary: '#F1F5F2',
       textSecondary: '#A3B5AC',
-      textMuted: '#72877D',
+      textMuted: '#8FA399',
       accentInfo: '#38BDF8',
       accentPrimary: '#84CC16',
       ctaBg: '#84CC16',
@@ -1324,6 +1533,22 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
       'Racks & Power',
     ],
     products: TRUENORTH_PRODUCTS,
+    currency: 'CAD',
+    webhookUrl: '',
+    fitmentDisclaimer:
+      'SAMPLE UPFITTING FITMENT DATA — NO CHASSIS OR ROOF PACKAGE IS PRE-VERIFIED FOR TRUENORTH UPFITTING IN DEMO MODE; BAY CONFIRMATION REQUIRED.',
+    specAssistEscalationText:
+      'No vehicle chassis is pre-verified in the TrueNorth Upfitting demonstration catalogue. Include your vehicle year/make/model and regional bay hub in the RFQ for confirmation.',
+    compatibilityMatrix: [],
+    fitmentOptions: createStorefrontFitmentOptions(),
+    deploymentOptions: createStorefrontDeploymentOptions({
+      installationPreferences: [
+        'Full Upfitter Bay Installation at Selected Hub',
+        'Ship Knocked-Down Kits for Fleet Shop Install',
+        'Drop-Ship to Dealer / Bailment Pool',
+        'Multi-Hub Phased Rollout Schedule',
+      ],
+    }),
     recommendedAddonSku: 'TNU-530',
     installationAddonLabel:
       'Multi-bay upfitting installation scheduling — subject to formal fleet quote',
@@ -1445,7 +1670,7 @@ export const STOREFRONT_ORDER: StorefrontId[] = [
 ];
 
 export function getStorefrontCatalog(storefrontId: StorefrontId): CatalogProduct[] {
-  return STOREFRONTS[storefrontId]?.products ?? clientConfig.products;
+  return STOREFRONTS[storefrontId].products;
 }
 
 export function getProductBySkuForStorefront(
@@ -1453,6 +1678,19 @@ export function getProductBySkuForStorefront(
   sku: string
 ): CatalogProduct | undefined {
   return STOREFRONTS[storefrontId]?.products.find((p) => p.sku === sku);
+}
+
+export function evaluateStorefrontVehicleFitment(
+  storefrontId: StorefrontId,
+  vehicle: VehicleSelection,
+  powerSource?: PowerSourceOption,
+  productSku?: string
+): FitmentEvaluation {
+  const storefront = STOREFRONTS[storefrontId] ?? STOREFRONTS.astrateq;
+  return evaluateVehicleFitment(vehicle, powerSource, productSku, {
+    matrix: storefront.compatibilityMatrix,
+    catalog: storefront.products,
+  });
 }
 
 export function getProductBySkuAcrossAll(

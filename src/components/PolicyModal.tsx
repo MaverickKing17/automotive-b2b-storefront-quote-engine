@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { X } from 'lucide-react';
 import type { PolicyItem } from '../data/clientConfig';
 import type { StorefrontTheme } from '../data/storefronts';
+import { useDialogAccessibility } from '../utils/useDialogAccessibility';
 
 interface PolicyModalProps {
   theme: StorefrontTheme;
@@ -10,28 +11,24 @@ interface PolicyModalProps {
 }
 
 export const PolicyModal: React.FC<PolicyModalProps> = ({ theme, policy, onClose }) => {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    if (!policy) return;
-    const prevFocused = document.activeElement as HTMLElement | null;
-    closeBtnRef.current?.focus();
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      window.removeEventListener('keydown', handleKey);
-      prevFocused?.focus?.();
-    };
-  }, [policy, onClose]);
+  useDialogAccessibility({
+    isOpen: Boolean(policy),
+    dialogRef,
+    initialFocusRef: closeBtnRef,
+    onClose,
+  });
 
   if (!policy) return null;
   const infoColor = theme.isLight ? theme.accentPrimary : theme.accentInfo;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      ref={dialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-labelledby="policy-modal-title"
@@ -100,7 +97,7 @@ export const PolicyModal: React.FC<PolicyModalProps> = ({ theme, policy, onClose
               borderColor: theme.borderStrong,
               color: theme.textPrimary,
             }}
-            className="rounded-xs border px-4 py-2 text-xs font-medium cursor-pointer"
+            className="rounded-xs border px-4 py-2 min-h-[36px] text-xs font-medium cursor-pointer"
           >
             Close
           </button>

@@ -347,7 +347,7 @@ async function auditViewport(browser: any, width: number, height: number) {
     const step1 = panel?.querySelector<HTMLElement>('[data-testid="drawer-step-1"]');
     if (step1) {
       const manualToggleBtn = step1.querySelector<HTMLElement>('[data-testid="toggle-manual-vehicle-btn"]');
-      if (manualToggleBtn && manualToggleBtn.getBoundingClientRect().height > 26) {
+      if (manualToggleBtn && manualToggleBtn.getBoundingClientRect().height > 44) {
         issues.push(`Drawer Step 1 toggle manual button wrapped onto 2+ lines (h=${Math.round(manualToggleBtn.getBoundingClientRect().height)})`);
       }
     }

@@ -10,13 +10,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  clientConfig,
-  evaluateVehicleFitment,
   formatCad,
   getTier1Price,
 } from '../data/clientConfig';
 import {
+  evaluateStorefrontVehicleFitment,
   getProductBySkuForStorefront,
+  STOREFRONTS,
   type StorefrontId,
   type StorefrontTheme,
 } from '../data/storefronts';
@@ -64,9 +64,10 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
   const classRef = useRef<HTMLSelectElement | null>(null);
   const qtyRef = useRef<HTMLInputElement | null>(null);
 
+  const storefront = STOREFRONTS[storefrontId] ?? STOREFRONTS.astrateq;
   const availableModels = make
-    ? clientConfig.fitmentOptions.modelsByMake[make] ?? clientConfig.fitmentOptions.allModelsFallback
-    : clientConfig.fitmentOptions.allModelsFallback;
+    ? storefront.fitmentOptions.modelsByMake[make] ?? storefront.fitmentOptions.allModelsFallback
+    : storefront.fitmentOptions.allModelsFallback;
 
   const allFourChosen = Boolean(year && make && model && vehicleClass);
   const isHorizontal = layout === 'horizontal-bar';
@@ -143,7 +144,12 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
   const handleCheckCompatibility = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateVehicleDropdowns()) return;
-    const evaluation = evaluateVehicleFitment({ year, make, model, vehicleClass });
+    const evaluation = evaluateStorefrontVehicleFitment(storefrontId, {
+      year,
+      make,
+      model,
+      vehicleClass,
+    });
     setResult(evaluation);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
@@ -253,7 +259,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
           </div>
           {isHorizontal && (
             <span style={{ color: theme.textMuted }} className="text-[11px] font-mono-tech">
-              {clientConfig.brand.demoNote}
+              {storefront.demoNote}
             </span>
           )}
         </div>
@@ -287,7 +293,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 className="w-full h-9 rounded-lg border px-2.5 text-xs"
               >
                 <option value="">Select Year</option>
-                {clientConfig.fitmentOptions.years.map((y) => (
+                {storefront.fitmentOptions.years.map((y) => (
                   <option key={y} value={y}>
                     {y}
                   </option>
@@ -327,7 +333,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 className="w-full h-9 rounded-lg border px-2.5 text-xs"
               >
                 <option value="">Select Make</option>
-                {clientConfig.fitmentOptions.makes.map((m) => (
+                {storefront.fitmentOptions.makes.map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>
@@ -409,7 +415,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                 className="w-full h-9 rounded-lg border px-2.5 text-xs"
               >
                 <option value="">Select Class</option>
-                {clientConfig.fitmentOptions.vehicleClasses.map((vc) => (
+                {storefront.fitmentOptions.vehicleClasses.map((vc) => (
                   <option key={vc} value={vc}>
                     {vc}
                   </option>
@@ -460,10 +466,10 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                     ...selectStyle,
                     borderColor: fieldErrors.year ? theme.badgeWarnBorder : selectStyle.borderColor,
                   }}
-                  className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                  className="w-full h-9 rounded-md border px-2.5 text-xs"
                 >
                   <option value="">Select Year</option>
-                  {clientConfig.fitmentOptions.years.map((y) => (
+                  {storefront.fitmentOptions.years.map((y) => (
                     <option key={y} value={y}>
                       {y}
                     </option>
@@ -502,10 +508,10 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                     ...selectStyle,
                     borderColor: fieldErrors.make ? theme.badgeWarnBorder : selectStyle.borderColor,
                   }}
-                  className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                  className="w-full h-9 rounded-md border px-2.5 text-xs"
                 >
                   <option value="">Select Make</option>
-                  {clientConfig.fitmentOptions.makes.map((m) => (
+                  {storefront.fitmentOptions.makes.map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>
@@ -544,7 +550,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                     ...selectStyle,
                     borderColor: fieldErrors.model ? theme.badgeWarnBorder : selectStyle.borderColor,
                   }}
-                  className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                  className="w-full h-9 rounded-md border px-2.5 text-xs"
                 >
                   <option value="">Select Model</option>
                   {availableModels.map((mod) => (
@@ -588,10 +594,10 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                       ? theme.badgeWarnBorder
                       : selectStyle.borderColor,
                   }}
-                  className="w-full h-9 sm:h-8 rounded-md border px-2.5 text-xs focus:border-[#22D3EE]"
+                  className="w-full h-9 rounded-md border px-2.5 text-xs"
                 >
                   <option value="">Select Class</option>
-                  {clientConfig.fitmentOptions.vehicleClasses.map((vc) => (
+                  {storefront.fitmentOptions.vehicleClasses.map((vc) => (
                     <option key={vc} value={vc}>
                       {vc}
                     </option>
@@ -710,7 +716,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                       ...selectStyle,
                       borderColor: qtyError ? theme.badgeWarnBorder : selectStyle.borderColor,
                     }}
-                    className="w-16 h-9 sm:h-8 rounded-md border px-2 text-xs font-mono-tech text-center"
+                    className="w-16 h-9 rounded-md border px-2 text-xs font-mono-tech text-center"
                   />
                 </div>
 
@@ -758,7 +764,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                     type="button"
                     onClick={onOpenDrawer}
                     style={{ color: theme.textPrimary }}
-                    className="text-[11px] font-semibold underline underline-offset-4 cursor-pointer"
+                    className="inline-flex items-center py-1.5 min-h-[36px] text-[11px] font-semibold underline underline-offset-4 cursor-pointer"
                   >
                     Review in quote →
                   </button>
@@ -793,7 +799,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
                       style={{ color: theme.textSecondary }}
                       className="text-[11px] font-mono-tech mt-0.5"
                     >
-                      From {formatCad(getTier1Price(recommendedHarness))} /{' '}
+                      From {formatCad(getTier1Price(recommendedHarness), storefront.currency)} /{' '}
                       {recommendedHarness.unitLabel}
                     </div>
                   </div>
@@ -839,7 +845,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
           style={{ borderColor: isHorizontal ? theme.border : '#1B283C', color: theme.textMuted }}
           className="mt-3 pt-2.5 border-t text-[11px] font-mono-tech leading-snug tracking-wide"
         >
-          {clientConfig.fitmentDisclaimer}
+          {storefront.fitmentDisclaimer}
         </p>
       </div>
     </div>

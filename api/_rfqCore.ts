@@ -25,6 +25,7 @@ import {
   checkSupplierConfigurationCompleteness,
   type SupplierStorefrontId,
 } from '../src/data/supplierConfig.js';
+import { STOREFRONTS, type StorefrontId } from '../src/data/storefronts.js';
 
 export type RfqOutcomeCode =
   | 'RFQ_SUBMITTED'
@@ -255,8 +256,19 @@ export async function processRfqSubmission(
 
   const storefrontMeta = resolveStorefrontFromBody(rawBody, fieldErrors);
 
+  const storefrontCatalogSkus = storefrontMeta
+    ? new Set(STOREFRONTS[storefrontMeta.id as StorefrontId].products.map((p) => p.sku))
+    : null;
+
   if (rawBody.brand !== undefined) {
-    readBoundedString(rawBody.brand, 'brand', { required: true, max: 120 }, fieldErrors);
+    const brandVal = readBoundedString(rawBody.brand, 'brand', { required: true, max: 120 }, fieldErrors);
+    if (
+      brandVal &&
+      storefrontMeta &&
+      brandVal.toLowerCase() !== storefrontMeta.brand.toLowerCase()
+    ) {
+      fieldErrors.brand = `brand does not match storefront ${storefrontMeta.id}.`;
+    }
   }
 
   // Validate hardware line items
@@ -280,6 +292,10 @@ export async function processRfqSubmission(
       { required: true, max: 64 },
       fieldErrors
     );
+    if (sku && storefrontCatalogSkus && !storefrontCatalogSkus.has(sku)) {
+      fieldErrors[`hardwareLines.${idx}.sku`] =
+        `SKU ${sku} does not belong to the ${storefrontMeta!.brand} catalog.`;
+    }
     const qty = line.quantity;
     if (typeof qty !== 'number' || !Number.isInteger(qty) || qty < 1 || qty > 100000) {
       fieldErrors[`hardwareLines.${idx}.quantity`] =
@@ -588,8 +604,9 @@ export async function processRfqSubmission(
   }
 
   // Canonical semantic payload (never includes client-supplied recipient overrides or volatile timestamps)
+  const storefrontConfig = STOREFRONTS[storefrontMeta.id as StorefrontId];
   const canonicalPayload: Record<string, unknown> = {
-    currency: 'CAD',
+    currency: storefrontConfig.currency,
     storefrontId: storefrontMeta.id,
     storefrontCode: storefrontMeta.code,
     brand: storefrontMeta.brand,

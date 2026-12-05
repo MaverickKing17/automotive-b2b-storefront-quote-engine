@@ -16,14 +16,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
-  clientConfig,
-  evaluateVehicleFitment,
   formatCad,
   getTier1Price,
   getTierForQuantity,
   type PolicyItem,
 } from '../data/clientConfig';
 import {
+  evaluateStorefrontVehicleFitment,
   getProductBySkuForStorefront,
   type StorefrontConfig,
   type StorefrontId,
@@ -43,6 +42,7 @@ import {
   type ManualVehicleField,
   type Step1FocusTarget,
 } from '../utils/rfqValidation';
+import { useDialogAccessibility } from '../utils/useDialogAccessibility';
 import type {
   ContactDetails,
   DeploymentAnswers,
@@ -257,6 +257,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     nonce: number;
   } | null>(null);
 
+  const drawerDialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const lineQtyRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const manualYearRef = useRef<HTMLSelectElement | null>(null);
@@ -276,25 +277,26 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     setPendingFocus((prev) => ({ target, nonce: (prev?.nonce ?? 0) + 1 }));
   };
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const prevFocused = document.activeElement as HTMLElement | null;
-    closeBtnRef.current?.focus();
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => {
-      window.removeEventListener('keydown', handleKey);
-      prevFocused?.focus?.();
-    };
-  }, [isOpen, onClose]);
+  useDialogAccessibility({
+    isOpen,
+    dialogRef: drawerDialogRef,
+    initialFocusRef: closeBtnRef,
+    onClose,
+  });
 
   useEffect(() => {
     setSubmitError(null);
   }, [storefront.id, quoteState.idempotencyKey]);
 
   useEffect(() => {
+    setShowManualVehicleForm(false);
+    setManualYear('');
+    setManualMake('');
+    setManualModel('');
+    setManualClass('');
+    setManualQtyDraft('1');
+    setIsSubmitting(false);
+    setPendingFocus(null);
     setLineQtyDrafts({});
     setLineQtyErrors({});
     setGroupCountDrafts({});
@@ -372,9 +374,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     : false;
 
   const manualModels = manualMake
-    ? clientConfig.fitmentOptions.modelsByMake[manualMake] ??
-      clientConfig.fitmentOptions.allModelsFallback
-    : clientConfig.fitmentOptions.allModelsFallback;
+    ? storefront.fitmentOptions.modelsByMake[manualMake] ??
+      storefront.fitmentOptions.allModelsFallback
+    : storefront.fitmentOptions.allModelsFallback;
 
   const stepLabels = {
     1: 'STEP 01 OF 03',
@@ -584,7 +586,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     });
 
     const computedGroups = vehicleGroups.map((group) => {
-      const fitment = evaluateVehicleFitment(group, group.powerSource);
+      const fitment = evaluateStorefrontVehicleFitment(storefront.id, group, group.powerSource);
       return {
         id: group.id,
         groupLabel: group.groupLabel?.trim() || undefined,
@@ -611,7 +613,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     const payload = {
       idempotencyKey: draftIdempotencyKey,
       createdAt,
-      currency: clientConfig.currency,
+      currency: storefront.currency,
       storefrontId: storefront.id,
       storefrontCode: storefrontCodeMap[storefront.id],
       brand: storefront.brandName,
@@ -630,7 +632,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
       },
     };
 
-    const externalWebhook = clientConfig.webhookUrl.trim();
+    const externalWebhook = storefront.webhookUrl.trim();
     const targetEndpoint = externalWebhook || '/api/rfq';
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), 15000);
@@ -815,16 +817,18 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
       ? storefront.northlinkOptions.fleetSizes
       : storefront.id === 'voltdepot' && storefront.chargingOptions
         ? storefront.chargingOptions.fleetSizes
-        : [...clientConfig.deploymentOptions.fleetSizes];
+        : [...storefront.deploymentOptions.fleetSizes];
 
   const installOptions =
     storefront.id === 'truenorth' && storefront.upfitWorkflowOptions
       ? storefront.upfitWorkflowOptions.installationRequirements
-      : [...clientConfig.deploymentOptions.installationPreferences];
+      : [...storefront.deploymentOptions.installationPreferences];
 
   return (
     <div
-      className="fixed inset-0 z-40 flex justify-end bg-black/75"
+      ref={drawerDialogRef}
+      tabIndex={-1}
+      className="fixed inset-0 z-40 flex justify-end bg-black/75 focus:outline-none"
       role="dialog"
       aria-modal="true"
       aria-label="Fleet Quote Drawer"
@@ -890,6 +894,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                 <button
                   key={stepNum}
                   type="button"
+                  aria-current={isActive ? 'step' : undefined}
                   onClick={() => {
                     if (stepNum < currentStep) {
                       onSetStep(stepNum);
@@ -901,7 +906,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                     color: isActive ? infoColor : isPast ? theme.textPrimary : theme.textMuted,
                     borderColor: theme.border,
                   }}
-                  className={`px-2 sm:px-3 py-2.5 text-left border-r last:border-r-0 transition-colors ${
+                  className={`px-2 sm:px-3 py-2.5 text-left border-r last:border-r-0 transition-colors focus-visible:relative focus-visible:z-10 ${
                     isPast ? 'cursor-pointer' : isActive ? 'font-semibold' : 'cursor-not-allowed'
                   }`}
                 >
@@ -1090,14 +1095,14 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           : 'Buyer Policies (Demo Placeholders)'}
                       </span>
                     </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
                       {storefront.policies.map((pol) => (
                         <button
                           key={pol.id}
                           type="button"
                           onClick={() => onOpenPolicy(pol)}
                           style={{ color: infoColor }}
-                          className="hover:underline underline-offset-4 cursor-pointer"
+                          className="inline-flex items-center py-1.5 min-h-[36px] hover:underline underline-offset-4 cursor-pointer"
                         >
                           {pol.title}
                         </button>
@@ -1145,7 +1150,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         Hardware Line Items ({lineItems.length})
                       </h3>
                       <span style={{ color: theme.textMuted }} className="text-[11px] font-mono-tech">
-                        CAD tier pricing (sample)
+                        {storefront.currency} tier pricing (sample)
                       </span>
                     </div>
 
@@ -1377,13 +1382,13 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                     ) : (
                                       <>
                                         <div style={{ color: theme.textSecondary }} className="text-xs">
-                                          {formatCad(activeTier.unitPrice!)} / {product.unitLabel}
+                                          {formatCad(activeTier.unitPrice!, storefront.currency)} / {product.unitLabel}
                                         </div>
                                         <div
                                           data-testid={`line-total-${item.sku}`}
                                           className="text-sm font-bold mt-0.5"
                                         >
-                                          {formatCad(lineTotal!)}
+                                          {formatCad(lineTotal!, storefront.currency)}
                                         </div>
                                       </>
                                     )}
@@ -1422,7 +1427,8 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                   </div>
                                 ) : (
                                   vehicleGroups.map((group) => {
-                                    const evalResult = evaluateVehicleFitment(
+                                    const evalResult = evaluateStorefrontVehicleFitment(
+                                      storefront.id,
                                       group,
                                       group.powerSource,
                                       item.sku
@@ -1492,7 +1498,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                             style={{ color: theme.textSecondary }}
                             className="text-[11px] font-mono-tech mt-0.5"
                           >
-                            From {formatCad(getTier1Price(recommendedAddonProduct))} /{' '}
+                            From {formatCad(getTier1Price(recommendedAddonProduct), storefront.currency)} /{' '}
                             {recommendedAddonProduct.unitLabel} ·{' '}
                             {recommendedAddonProduct.specs.interface}
                           </div>
@@ -1606,7 +1612,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           });
                         }}
                         style={{ color: infoColor }}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline cursor-pointer"
+                        className="inline-flex items-center gap-1.5 py-1.5 min-h-[36px] text-xs font-medium hover:underline cursor-pointer whitespace-nowrap"
                       >
                         <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{showManualVehicleForm ? 'Cancel' : 'Add vehicle group manually'}</span>
@@ -1661,7 +1667,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               className="w-full h-10 rounded-xs border px-2.5 text-xs"
                             >
                               <option value="">Year *</option>
-                              {clientConfig.fitmentOptions.years.map((y) => (
+                              {storefront.fitmentOptions.years.map((y) => (
                                 <option key={y} value={y}>
                                   {y}
                                 </option>
@@ -1711,7 +1717,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               className="w-full h-10 rounded-xs border px-2.5 text-xs"
                             >
                               <option value="">Make *</option>
-                              {clientConfig.fitmentOptions.makes.map((m) => (
+                              {storefront.fitmentOptions.makes.map((m) => (
                                 <option key={m} value={m}>
                                   {m}
                                 </option>
@@ -1809,7 +1815,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               className="w-full h-10 rounded-xs border px-2.5 text-xs"
                             >
                               <option value="">Vehicle class *</option>
-                              {clientConfig.fitmentOptions.vehicleClasses.map((vc) => (
+                              {storefront.fitmentOptions.vehicleClasses.map((vc) => (
                                 <option key={vc} value={vc}>
                                   {vc}
                                 </option>
@@ -1910,7 +1916,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                     ) : (
                       <div className="space-y-3">
                         {vehicleGroups.map((group, idx) => {
-                          const evalResult = evaluateVehicleFitment(group, group.powerSource);
+                          const evalResult = evaluateStorefrontVehicleFitment(storefront.id, group, group.powerSource);
                           const badge = getFitmentBadgeStyles(evalResult.status, theme);
                           const countDraft =
                             groupCountDrafts[group.id] !== undefined
@@ -2181,7 +2187,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                     className="w-full h-10 rounded-xs border px-3 text-sm"
                                   >
                                     <option value="">Select power source...</option>
-                                    {clientConfig.deploymentOptions.powerSources.map((opt) => (
+                                    {storefront.deploymentOptions.powerSources.map((opt) => (
                                       <option key={opt} value={opt}>
                                         {opt}
                                       </option>
@@ -2288,7 +2294,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           style={inputStyle}
                           className="w-full h-10 rounded-xs border px-2.5 text-xs"
                         >
-                          {clientConfig.deploymentOptions.rolloutTimelines.map((tl) => (
+                          {storefront.deploymentOptions.rolloutTimelines.map((tl) => (
                             <option key={tl} value={tl}>
                               {tl}
                             </option>
@@ -2836,7 +2842,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         className="w-full h-11 rounded-xs border px-3.5 text-sm"
                       >
                         <option value="">Select province or region...</option>
-                        {clientConfig.deploymentOptions.provincesAndRegions.map((reg) => (
+                        {storefront.deploymentOptions.provincesAndRegions.map((reg) => (
                           <option key={reg} value={reg}>
                             {reg}
                           </option>
@@ -2928,12 +2934,12 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                 >
                                   Qty: {item.quantity} · Tier: {tier.label} ·{' '}
                                   {tier.unitPrice !== null
-                                    ? `${formatCad(tier.unitPrice)} / ${product.unitLabel}`
+                                    ? `${formatCad(tier.unitPrice, storefront.currency)} / ${product.unitLabel}`
                                     : tier.formalQuoteText}
                                 </div>
                               </div>
                               <div className="font-mono-tech font-semibold whitespace-nowrap shrink-0">
-                                {total !== null ? formatCad(total) : 'Formal quote'}
+                                {total !== null ? formatCad(total, storefront.currency) : 'Formal quote'}
                               </div>
                             </div>
                           );
@@ -2958,7 +2964,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         Estimated Tiered Hardware Subtotal
                       </span>
                       <span className="font-bold">
-                        {formatCad(pricedSubtotal)}
+                        {formatCad(pricedSubtotal, storefront.currency)}
                         {hasFormalQuoteLine ? ' + formal quote items' : ''}
                       </span>
                     </div>
@@ -2986,7 +2992,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                     ) : (
                       <div className="space-y-2">
                         {vehicleGroups.map((group) => {
-                          const evalResult = evaluateVehicleFitment(group, group.powerSource);
+                          const evalResult = evaluateStorefrontVehicleFitment(storefront.id, group, group.powerSource);
                           const badge = getFitmentBadgeStyles(evalResult.status, theme);
                           return (
                             <div
@@ -3224,14 +3230,14 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           : 'Buyer Policies (Demo Placeholders)'}
                       </span>
                     </div>
-                    <div className="flex flex-wrap gap-x-4 gap-y-1.5 text-xs">
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
                       {storefront.policies.map((pol) => (
                         <button
                           key={pol.id}
                           type="button"
                           onClick={() => onOpenPolicy(pol)}
                           style={{ color: infoColor }}
-                          className="hover:underline underline-offset-4 cursor-pointer"
+                          className="inline-flex items-center py-1.5 min-h-[36px] hover:underline underline-offset-4 cursor-pointer"
                         >
                           {pol.title}
                         </button>

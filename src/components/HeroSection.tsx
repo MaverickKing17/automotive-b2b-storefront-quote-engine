@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, MapPin, Plus, Zap } from 'lucide-react';
 import { formatCad, getTier1Price } from '../data/clientConfig';
 import { getProductBySkuForStorefront, type StorefrontConfig } from '../data/storefronts';
 import type { DeploymentAnswers, VehicleSelection } from '../types/quote';
+import { scrollElementIntoView } from '../utils/scrollUtils';
 import { FitmentFinder } from './FitmentFinder';
 import { NeedAdviceCard, TrustPillarsStrip } from './CategoryShowcase';
 
@@ -63,7 +64,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   const handleBrowsePrimary = () => {
     onSelectCategory(storefront.defaultCategory);
     const el = document.getElementById('hardware');
-    el?.scrollIntoView({ behavior: 'smooth' });
+    scrollElementIntoView(el);
   };
 
   const handleVoltFindSolutions = (e: React.FormEvent) => {
@@ -299,7 +300,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         handleBrowsePrimary();
                       }}
                       style={{ color: theme.textPrimary }}
-                      className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-medium underline underline-offset-4 decoration-white/45 hover:decoration-white transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 py-2 min-h-[36px] text-xs sm:text-[13px] font-medium underline underline-offset-4 decoration-white/45 hover:decoration-white transition-colors whitespace-nowrap shrink-0"
                     >
                       <span>{storefront.primaryCtaLabel}</span>
                       <ArrowRight className="w-3.5 h-3.5 opacity-80" aria-hidden="true" />
@@ -432,7 +433,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                         onOpenDrawer();
                       }
                     }}
-                    className="flex items-center gap-2.5 text-left group cursor-pointer"
+                    className="flex items-center gap-2.5 py-2 min-h-[40px] text-left group cursor-pointer"
                   >
                     <span
                       style={{ backgroundColor: theme.accentPrimary, color: '#FFFFFF' }}
@@ -478,7 +479,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       onOpenDrawer();
                     }}
                     style={{ color: theme.accentPrimary }}
-                    className="text-xs font-semibold hover:underline cursor-pointer"
+                    className="inline-flex items-center py-1.5 min-h-[36px] text-xs font-semibold hover:underline cursor-pointer"
                   >
                     Open Quote Drawer →
                   </button>
@@ -843,7 +844,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       type="button"
                       onClick={onOpenDrawer}
                       style={{ color: theme.accentPrimary }}
-                      className="text-xs font-semibold hover:underline cursor-pointer"
+                      className="inline-flex items-center py-1.5 min-h-[36px] text-xs font-semibold hover:underline cursor-pointer"
                     >
                       Open EV Quote Drawer →
                     </button>
@@ -860,14 +861,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                             {voltPrimary.name}
                           </div>
                           <div style={{ color: theme.textSecondary }} className="text-[11px] font-mono-tech">
-                            {voltPrimary.specs.power} · From {formatCad(getTier1Price(voltPrimary))}
+                            {voltPrimary.specs.power} · From {formatCad(getTier1Price(voltPrimary), storefront.currency)}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => onAddProduct(voltPrimary.sku)}
                           style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                          className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold cursor-pointer shrink-0"
+                          className="inline-flex items-center justify-center gap-1 rounded-full px-3.5 py-2 min-h-[36px] text-[11px] font-semibold cursor-pointer shrink-0"
                         >
                           <Plus className="w-3 h-3" aria-hidden="true" />
                           <span>Add</span>
@@ -886,14 +887,14 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                           </div>
                           <div style={{ color: theme.textSecondary }} className="text-[11px] font-mono-tech">
                             {voltLoadController.specs.interface} · From{' '}
-                            {formatCad(getTier1Price(voltLoadController))}
+                            {formatCad(getTier1Price(voltLoadController), storefront.currency)}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => onAddProduct(voltLoadController.sku)}
                           style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                          className="inline-flex items-center gap-1 rounded-full px-3 py-1 text-[11px] font-semibold cursor-pointer shrink-0"
+                          className="inline-flex items-center justify-center gap-1 rounded-full px-3.5 py-2 min-h-[36px] text-[11px] font-semibold cursor-pointer shrink-0"
                         >
                           <Plus className="w-3 h-3" aria-hidden="true" />
                           <span>Add</span>
@@ -961,7 +962,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     onOpenDrawer();
                   }}
                   style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
-                  className="inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold hover:opacity-90 cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[36px] text-xs font-semibold hover:opacity-90 cursor-pointer whitespace-nowrap"
                 >
                   <span>Continue Upfit RFQ</span>
                   <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
@@ -975,6 +976,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <button
                       key={loc}
                       type="button"
+                      aria-pressed={selected}
                       onClick={() => handleSelectUpfitLocation(loc)}
                       style={
                         selected
@@ -989,7 +991,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                               color: theme.textSecondary,
                             }
                       }
-                      className="rounded-full border px-3.5 py-2 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                      className="rounded-full border px-3.5 py-2 min-h-[36px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
                     >
                       {loc}
                     </button>
