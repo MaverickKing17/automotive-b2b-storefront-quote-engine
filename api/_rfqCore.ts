@@ -1,6 +1,7 @@
 import {
   EmailDeliveryTimeoutError,
   getEmailRoutingConfig,
+  redactRuntimeSecrets,
   sendRfqEmail,
   STOREFRONT_ROUTING_MAP,
   type EmailDeliveryResult,
@@ -15,6 +16,7 @@ import {
   getStorageBackendInfo,
   IdempotencyLockTimeoutError,
   saveRfqEntry,
+  StorageUnavailableError,
   withIdempotencyLock,
   type PersistedEmailDeliveryMeta,
   type PersistedRfqEntry,
@@ -762,6 +764,42 @@ export async function processRfqSubmission(
         };
       }
 
+      // Record durably before calling external email provider so provider dispatch never proceeds without durable storage.
+      const preDispatchEntry: PersistedRfqEntry = {
+        quoteId,
+        idempotencyKey,
+        payloadHash,
+        storefrontId: storefrontMeta.id,
+        storefrontCode: storefrontMeta.code,
+        brand: storefrontMeta.brand,
+        status: 'pending_delivery',
+        createdAt,
+        persistedAt,
+        updatedAt: new Date().toISOString(),
+        emailDelivery: {
+          configured: true,
+          attempted: false,
+          delivered: false,
+        },
+        payload: storedPayload,
+      };
+      const preRecorded = await saveRfqEntryWithRetry(preDispatchEntry);
+      if (!preRecorded) {
+        return {
+          httpStatus: 503,
+          body: {
+            ok: false,
+            code: 'STORAGE_ERROR' satisfies RfqOutcomeCode,
+            error:
+              'Durable RFQ intake storage failed before dispatch. Your entered quote data has been preserved; no supplier email was sent.',
+            recordPreserved: false,
+            routingMode,
+            supplierConfigurationStatus: routingMode,
+            supplierPilotReady,
+          },
+        };
+      }
+
       try {
         const delivery = await dispatchEmail(
           {
@@ -804,6 +842,29 @@ export async function processRfqSubmission(
         };
 
         const recordPreserved = await saveRfqEntryWithRetry(entry);
+        if (!recordPreserved) {
+          return {
+            httpStatus: 503,
+            body: {
+              ok: false,
+              code: 'STORAGE_ERROR' satisfies RfqOutcomeCode,
+              error:
+                'Durable RFQ recording could not be confirmed after provider acceptance. Your entered quote data has been preserved.',
+              quoteId,
+              recordPreserved: false,
+              routingMode,
+              supplierConfigurationStatus: routingMode,
+              supplierPilotReady,
+              emailDelivery: buildPublicEmailDeliveryMeta({
+                configured: true,
+                attempted: true,
+                delivered: true,
+                sentAt: delivery.sentAt,
+              }),
+            },
+          };
+        }
+
         const publicEmailDelivery = buildPublicEmailDeliveryMeta({
           configured: true,
           attempted: true,
@@ -821,7 +882,7 @@ export async function processRfqSubmission(
             createdAt,
             persistedAt,
             status: entry.status,
-            recordPreserved,
+            recordPreserved: true,
             routingMode,
             supplierConfigurationStatus: routingMode,
             supplierPilotReady,
@@ -837,7 +898,7 @@ export async function processRfqSubmission(
           configured: true,
           attempted: true,
           delivered: false,
-          error: msg,
+          error: redactRuntimeSecrets(msg),
         };
 
         const entry: PersistedRfqEntry = {
@@ -889,6 +950,20 @@ export async function processRfqSubmission(
         },
       };
     }
+    if (err instanceof StorageUnavailableError) {
+      console.error('[rfq] storage unavailable:', redactRuntimeSecrets(err.message));
+      return {
+        httpStatus: 503,
+        body: {
+          ok: false,
+          code: 'STORAGE_ERROR' satisfies RfqOutcomeCode,
+          error:
+            'Durable RFQ intake storage is temporarily unavailable. Your entered quote data has been preserved; no supplier email was sent.',
+        },
+      };
+    }
+    const safeMsg = err instanceof Error ? redactRuntimeSecrets(err.message) : 'Unexpected storage/processing error.';
+    console.error('[rfq] unexpected submission error:', safeMsg);
     throw err;
   }
 }

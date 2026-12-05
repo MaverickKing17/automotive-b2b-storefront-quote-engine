@@ -1,4 +1,4 @@
-import type { FitmentEvaluation, FitmentStatus, PowerSourceOption, VehicleSelection } from '../types/quote';
+import type { FitmentEvaluation, FitmentStatus, PowerSourceOption, VehicleSelection } from '../types/quote.js';
 
 export interface ProductTier {
   id: string;
@@ -104,7 +104,7 @@ export const clientConfig = {
     {
       category: 'ADAS Retrofits',
       title: 'ADAS Retrofits',
-      subtitle: 'Blind-spot radar kits & AST-640 harnesses',
+      subtitle: 'Blind-spot radar retrofit kits',
       imageUrl: '/src/assets/images/prod_ast316_radar_1795290659543.jpg',
     },
     {
@@ -112,6 +112,12 @@ export const clientConfig = {
       title: 'EV Power & Diagnostics',
       subtitle: 'Depot OCPP 1.6 charger controllers',
       imageUrl: '/src/assets/images/cat_ev_power_1795290659544.jpg',
+    },
+    {
+      category: 'Accessories & Harnesses',
+      title: 'Accessories & Harnesses',
+      subtitle: 'J1939 & OBD-II interconnect bundles',
+      imageUrl: '/src/assets/images/prod_ast640_harness_1795290659605.jpg',
     },
   ] satisfies CategoryShowcaseItem[],
   theme: {
@@ -132,6 +138,7 @@ export const clientConfig = {
     'Fleet ELD & GPS',
     'ADAS Retrofits',
     'EV Power & Diagnostics',
+    'Accessories & Harnesses',
   ] as const,
   catalogHeaderLine: 'Sample demonstration pricing in CAD. Volume allocations (50+ units) require formal supplier quote.',
   fitmentDisclaimer:
@@ -408,7 +415,7 @@ export const clientConfig = {
       sku: 'AST-640',
       model: 'AST-640 (Demo Sample Harness Bundle)',
       name: 'AST-640 Heavy-Duty Wiring Harness Bundle',
-      category: 'ADAS Retrofits',
+      category: 'Accessories & Harnesses',
       unitLabel: 'bundle',
       manufacturer: 'Demonstration placeholder — supplier authorization pending',
       installationNote: 'Vehicle-specific pinout requires supplier confirmation against year/make/model prior to dispatch.',
@@ -435,7 +442,7 @@ export const clientConfig = {
         { label: 'SKU', value: 'AST-640' },
         { label: 'Model', value: 'AST-640 (Demo Sample)' },
         { label: 'Manufacturer', value: 'Demonstration placeholder (supplier pending)' },
-        { label: 'Category', value: 'ADAS Retrofits' },
+        { label: 'Category', value: 'Accessories & Harnesses' },
         { label: 'Power Rating (Nominal)', value: '12V/24V rated' },
         { label: 'Connector Interface', value: 'J1939 · OBD-II' },
         { label: 'Connector Protection', value: 'IP67 connectors' },
@@ -453,7 +460,7 @@ export const clientConfig = {
           formalQuoteText: 'Subject to formal fleet quote',
         },
       ],
-      keywords: ['wiring', 'cable', 'bundle', 'j1939', 'obd', 'ip67', 'adas', '12v', '24v'],
+      keywords: ['wiring', 'cable', 'harness', 'accessory', 'bundle', 'j1939', 'obd', 'ip67', '12v', '24v'],
     },
   ] satisfies CatalogProduct[],
   fitmentOptions: {

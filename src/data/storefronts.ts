@@ -4,13 +4,13 @@ import {
   type CatalogProduct,
   type CompatibilityMatrixEntry,
   type PolicyItem,
-} from './clientConfig';
+} from './clientConfig.js';
 import {
   checkSupplierConfigurationCompleteness,
   SUPPLIER_CONFIGS,
   type SupplierConfiguration,
-} from './supplierConfig';
-import type { FitmentEvaluation, PowerSourceOption, VehicleSelection } from '../types/quote';
+} from './supplierConfig.js';
+import type { FitmentEvaluation, PowerSourceOption, VehicleSelection } from '../types/quote.js';
 
 export type StorefrontId = 'astrateq' | 'northlink' | 'voltdepot' | 'truenorth';
 
@@ -1001,7 +1001,7 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
       },
       {
         title: 'ADAS Retrofits',
-        subtitle: 'Blind-spot radar kits & AST-640 harnesses',
+        subtitle: 'Blind-spot radar retrofit kits',
         category: 'ADAS Retrofits',
         imageUrl: '/src/assets/images/prod_ast316_radar_1795290659543.jpg',
       },
@@ -1010,6 +1010,12 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
         subtitle: 'Depot OCPP 1.6 charger controllers',
         category: 'EV Power & Diagnostics',
         imageUrl: '/src/assets/images/cat_ev_power_1795290659544.jpg',
+      },
+      {
+        title: 'Accessories & Harnesses',
+        subtitle: 'J1939 & OBD-II interconnect bundles',
+        category: 'Accessories & Harnesses',
+        imageUrl: '/src/assets/images/prod_ast640_harness_1795290659605.jpg',
       },
     ],
     catalogKicker: '02 · Hardware Catalog',

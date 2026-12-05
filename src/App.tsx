@@ -153,18 +153,26 @@ function loadQuoteState(storefrontId: StorefrontId): PersistedQuoteState {
             item.quantity >= 1
         )
       : defaults.lineItems;
-    const filteredVehicleGroups = Array.isArray(parsed.vehicleGroups)
-      ? parsed.vehicleGroups.filter(
-          (g) =>
-            g &&
-            typeof g.id === 'string' &&
-            typeof g.year === 'string' &&
-            typeof g.make === 'string' &&
-            typeof g.model === 'string' &&
-            typeof g.vehicleClass === 'string' &&
-            typeof g.vehicleCount === 'number' &&
-            g.vehicleCount >= 1
-        )
+    const filteredVehicleGroups: VehicleGroup[] = Array.isArray(parsed.vehicleGroups)
+      ? parsed.vehicleGroups
+          .filter(
+            (g): g is VehicleGroup =>
+              Boolean(
+                g &&
+                  typeof g.id === 'string' &&
+                  typeof g.year === 'string' &&
+                  typeof g.make === 'string' &&
+                  typeof g.model === 'string' &&
+                  typeof g.vehicleClass === 'string' &&
+                  typeof g.vehicleCount === 'number' &&
+                  g.vehicleCount >= 1
+              )
+          )
+          .map((g) => ({
+            ...g,
+            powerSource: typeof g.powerSource === 'string' ? g.powerSource : '',
+            addedFrom: g.addedFrom === 'manual' ? 'manual' : 'finder',
+          }))
       : defaults.vehicleGroups;
     const persistedKey =
       typeof parsed.idempotencyKey === 'string' && IDEMPOTENCY_KEY_RE.test(parsed.idempotencyKey.trim())

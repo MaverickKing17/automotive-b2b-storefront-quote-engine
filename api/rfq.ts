@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { processRfqSubmission } from './_rfqCore.js';
+import { redactRuntimeSecrets } from './_rfqEmail.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
 
@@ -144,7 +145,9 @@ export default async function handler(
   try {
     const result = await processRfqSubmission(parsedBody);
     sendJson(res, result.httpStatus, result.body);
-  } catch {
+  } catch (err) {
+    const safeMsg = err instanceof Error ? redactRuntimeSecrets(err.message) : 'Unexpected server error.';
+    console.error('[api/rfq] unhandled error:', safeMsg);
     sendJson(res, 500, {
       ok: false,
       code: 'INTERNAL_ERROR',

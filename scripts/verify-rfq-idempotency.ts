@@ -380,7 +380,8 @@ async function main() {
     );
     assert.equal(vConflict.status, 409);
     assert.equal(vConflict.json.code, 'IDEMPOTENCY_CONFLICT');
-    assert.equal(getTestCapturedEmails().length, 1, 'Expected exactly 1 captured email for Redis key');
+    const redisProviderSendCount = getTestCapturedEmails().length;
+    assert.equal(redisProviderSendCount, 1, 'Expected exactly 1 captured email for Redis key');
 
     const idempKeysInRedis = Array.from(mockRedis.kv.keys()).filter((k) => k.startsWith('rfq:idemp:'));
     assert.equal(idempKeysInRedis.length, 1);
@@ -495,6 +496,20 @@ async function main() {
     assert.equal(recoveredRecord?.status, 'delivered');
     assert.ok(recoveredRecord?.emailDelivery?.messageId);
 
+    // 5b. Unreachable Redis REST in Vercel mode must return truthful 503 STORAGE_ERROR (never 500) and send 0 emails
+    clearTestCapturedEmails();
+    const savedRedisUrl = process.env.UPSTASH_REDIS_REST_URL;
+    process.env.UPSTASH_REDIS_REST_URL = 'http://127.0.0.1:1';
+    const storageFailRes = await invokeVercelHandler(
+      vercelHandler,
+      createSamplePayload(`rfq-storfail-${crypto.randomUUID()}`, 8)
+    );
+    process.env.UPSTASH_REDIS_REST_URL = savedRedisUrl;
+    assert.equal(storageFailRes.status, 503);
+    assert.equal(storageFailRes.json.ok, false);
+    assert.equal(storageFailRes.json.code, 'STORAGE_ERROR');
+    assert.equal(getTestCapturedEmails().length, 0, 'Storage unavailability must not send email');
+
     // 6. Secret redaction verification across all responses and persisted store
     const localJsonRaw = await fs.readFile(tmpStoreFile, 'utf8');
     const allSerialized = JSON.stringify({
@@ -511,6 +526,7 @@ async function main() {
       failRes,
       timeoutRes,
       recoverRes,
+      storageFailRes,
       localJsonRaw,
       redisDump: Array.from(mockRedis.kv.entries()),
     });
@@ -550,7 +566,7 @@ async function main() {
             conflictStatus: vConflict.status,
             conflictCode: vConflict.json.code,
             redisIdempKeyCount: idempKeysInRedis.length,
-            providerSendCount: getTestCapturedEmails().length,
+            providerSendCount: redisProviderSendCount,
             publicResponseRedacted: true,
           },
           validationChecksPassed: validationCases.map((c) => c.name),
@@ -562,6 +578,11 @@ async function main() {
             timeoutCode: timeoutRes.body.code,
             recoveryStatus: recoverRes.httpStatus,
             preservedSameQuoteIdOnRecovery: recoverRes.body.quoteId === failRes.body.quoteId,
+          },
+          storageFailureBehavior: {
+            status: storageFailRes.status,
+            code: storageFailRes.json.code,
+            emailsSentOnStorageFailure: 0,
           },
           secretsRedacted: true,
         },

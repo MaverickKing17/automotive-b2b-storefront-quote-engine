@@ -99,6 +99,36 @@ export function redactSensitiveValues(input: string, secrets: string[]): string 
   return out.replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]');
 }
 
+export function redactRuntimeSecrets(input: string): string {
+  const envSecrets = [
+    process.env.RESEND_API_KEY ?? '',
+    process.env.SMTP_USER ?? '',
+    process.env.SMTP_PASS ?? '',
+    process.env.UPSTASH_REDIS_REST_TOKEN ?? '',
+    process.env.UPSTASH_REDIS_REST_URL ?? '',
+    process.env.KV_REST_API_TOKEN ?? '',
+    process.env.KV_REST_API_URL ?? '',
+    process.env.RFQ_ADMIN_TOKEN ?? '',
+    process.env.RFQ_FROM_EMAIL ?? '',
+    process.env.RFQ_RECIPIENT_ASTRATEQ ?? '',
+    process.env.RFQ_RECIPIENT_NORTHLINK ?? '',
+    process.env.RFQ_RECIPIENT_VOLTDEPOT ?? '',
+    process.env.RFQ_RECIPIENT_TRUENORTH ?? '',
+    process.env.RFQ_RECIPIENT_EMAIL ?? '',
+  ];
+  return redactSensitiveValues(input, envSecrets).replace(
+    /https?:\/\/[^\s"'<>]+/gi,
+    (url) => {
+      try {
+        const parsed = new URL(url);
+        return `${parsed.protocol}//${parsed.host}`;
+      } catch {
+        return '[REDACTED_URL]';
+      }
+    }
+  );
+}
+
 export class EmailDeliveryTimeoutError extends Error {
   constructor(message: string) {
     super(message);

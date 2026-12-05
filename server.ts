@@ -8,6 +8,7 @@ import {
   getEmailRoutingConfig,
   getTestCapturedEmails,
   isRfqTestModeEnabled,
+  redactRuntimeSecrets,
 } from './api/_rfqEmail.js';
 import { processRfqSubmission } from './api/_rfqCore.js';
 import {
@@ -212,7 +213,9 @@ export function createApiApp() {
       const result = await processRfqSubmission(req.body);
       res.setHeader('Cache-Control', 'no-store');
       res.status(result.httpStatus).json(result.body);
-    } catch {
+    } catch (err) {
+      const safeMsg = err instanceof Error ? redactRuntimeSecrets(err.message) : 'Unexpected server error.';
+      console.error('[server /api/rfq] unhandled error:', safeMsg);
       res.status(500).json({
         ok: false,
         code: 'INTERNAL_ERROR',

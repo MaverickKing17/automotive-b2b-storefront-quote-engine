@@ -12,7 +12,7 @@ import {
   type StorefrontId,
   type StorefrontTheme,
 } from '../data/storefronts';
-import type { FitmentStatus, QuoteLineItem, VehicleGroup } from '../types/quote';
+import type { QuoteLineItem, VehicleGroup } from '../types/quote';
 import { ProductSchematic } from './BlueprintArtwork';
 
 interface HardwareCatalogProps {
@@ -35,56 +35,114 @@ interface HardwareCatalogProps {
   onViewSpecs: (product: CatalogProduct) => void;
 }
 
-type CardFitmentTone = 'neutral' | 'verified' | 'warning' | 'not-compatible';
+type CardFitmentTone = 'neutral' | 'verified' | 'mixed' | 'warning' | 'not-compatible';
+
+interface CardCompatibilityState {
+  tone: CardFitmentTone;
+  label: string;
+  hasVerified: boolean;
+}
 
 function getCardCompatibilityState(
   product: CatalogProduct,
   vehicleGroups: VehicleGroup[],
   storefrontId: StorefrontId
-): { tone: CardFitmentTone; status: FitmentStatus; label: string } {
+): CardCompatibilityState {
   const meta = getNormalizedProductMetadata(product);
+  const groupCount = vehicleGroups.length;
+
   if (meta.compatibilityProfile.deploymentEnvironment === 'stationary-depot') {
-    if (vehicleGroups.length > 0) {
+    if (groupCount === 1) {
       return {
         tone: 'not-compatible',
-        status: 'not-compatible',
-        label: 'Not compatible on-vehicle (depot unit)',
+        label: 'Not compatible on-vehicle (1 attached group — depot unit)',
+        hasVerified: false,
+      };
+    }
+    if (groupCount > 1) {
+      return {
+        tone: 'not-compatible',
+        label: `Not compatible on-vehicle (all ${groupCount} attached groups — depot unit)`,
+        hasVerified: false,
       };
     }
     return {
       tone: 'neutral',
-      status: 'requires-verification',
       label: 'Stationary depot unit — OCPP site check',
+      hasVerified: false,
     };
   }
-  if (vehicleGroups.length === 0) {
+
+  if (groupCount === 0) {
     return {
       tone: 'neutral',
-      status: 'requires-verification',
       label: 'Select vehicle to check fitment',
+      hasVerified: false,
     };
   }
+
   const evals = vehicleGroups.map((g) =>
     evaluateStorefrontVehicleFitment(storefrontId, g, g.powerSource, product.sku)
   );
-  if (evals.some((e) => e.status === 'not-compatible')) {
+
+  if (groupCount === 1) {
+    const single = evals[0];
+    if (single.status === 'verified') {
+      return {
+        tone: 'verified',
+        label: 'Verified (1 attached group)',
+        hasVerified: true,
+      };
+    }
+    if (single.status === 'not-compatible') {
+      return {
+        tone: 'not-compatible',
+        label: 'Not compatible (1 attached group)',
+        hasVerified: false,
+      };
+    }
     return {
-      tone: 'not-compatible',
-      status: 'not-compatible',
-      label: 'Not compatible with attached vehicle',
+      tone: 'warning',
+      label: 'Requires confirmation (1 attached group)',
+      hasVerified: false,
     };
   }
-  if (evals.every((e) => e.status === 'verified')) {
+
+  const verifiedCount = evals.filter((e) => e.status === 'verified').length;
+  const confirmCount = evals.filter((e) => e.status === 'requires-verification').length;
+  const notCompatCount = evals.filter((e) => e.status === 'not-compatible').length;
+
+  if (verifiedCount === groupCount) {
     return {
       tone: 'verified',
-      status: 'verified',
-      label: `Verified (${vehicleGroups.length} ${vehicleGroups.length === 1 ? 'group' : 'groups'})`,
+      label: `Verified (all ${groupCount} attached groups)`,
+      hasVerified: true,
     };
   }
+  if (notCompatCount === groupCount) {
+    return {
+      tone: 'not-compatible',
+      label: `Not compatible (all ${groupCount} attached groups)`,
+      hasVerified: false,
+    };
+  }
+  if (confirmCount === groupCount) {
+    return {
+      tone: 'warning',
+      label: `Requires confirmation (all ${groupCount} attached groups)`,
+      hasVerified: false,
+    };
+  }
+
+  const parts: string[] = [];
+  if (verifiedCount > 0) parts.push(`${verifiedCount} verified`);
+  if (confirmCount > 0) parts.push(`${confirmCount} requires confirmation`);
+  if (notCompatCount > 0) parts.push(`${notCompatCount} not compatible`);
+
   return {
-    tone: 'warning',
-    status: 'requires-verification',
-    label: 'Requires confirmation for attached vehicle',
+    tone: 'mixed',
+    label: `Mixed attached-vehicle status (${parts.join(', ')})`,
+    hasVerified: verifiedCount > 0,
   };
 }
 
@@ -459,11 +517,15 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                             color:
                               compat.tone === 'verified'
                                 ? theme.badgeVerifiedText
-                                : compat.tone === 'not-compatible'
-                                  ? '#F87171'
-                                  : compat.tone === 'warning'
-                                    ? theme.badgeWarnText
-                                    : '#CBD5E1',
+                                : compat.tone === 'mixed'
+                                  ? compat.hasVerified
+                                    ? theme.accentInfo
+                                    : theme.badgeWarnText
+                                  : compat.tone === 'not-compatible'
+                                    ? '#F87171'
+                                    : compat.tone === 'warning'
+                                      ? theme.badgeWarnText
+                                      : '#CBD5E1',
                           }}
                           className="min-w-0 inline-flex items-start gap-1.5 font-semibold break-words leading-snug"
                         >
@@ -473,6 +535,12 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                             <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                           ) : compat.tone === 'warning' ? (
                             <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                          ) : compat.tone === 'mixed' ? (
+                            compat.hasVerified ? (
+                              <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                            ) : (
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                            )
                           ) : (
                             <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#94A3B8]" aria-hidden="true" />
                           )}

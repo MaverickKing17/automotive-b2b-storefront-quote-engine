@@ -3,7 +3,11 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-export type RfqRecordStatus = 'delivered' | 'delivery_failed' | 'configuration_error';
+export type RfqRecordStatus =
+  | 'pending_delivery'
+  | 'delivered'
+  | 'delivery_failed'
+  | 'configuration_error';
 
 export interface PersistedEmailDeliveryMeta {
   configured: boolean;
@@ -43,6 +47,13 @@ export class IdempotencyLockTimeoutError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'IdempotencyLockTimeoutError';
+  }
+}
+
+export class StorageUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StorageUnavailableError';
   }
 }
 
@@ -160,23 +171,34 @@ function idempDigest(idempotencyKey: string): string {
 async function execRedisCommand<T = unknown>(command: Array<string | number>): Promise<T> {
   const cfg = getRedisRestConfig();
   if (!cfg) {
-    throw new Error('Redis REST store is not configured.');
+    throw new StorageUnavailableError('Redis REST store is not configured.');
   }
-  const res = await fetch(cfg.url, {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${cfg.token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(command),
-    signal: AbortSignal.timeout(5000),
-  });
+  let res: Response;
+  try {
+    res = await fetch(cfg.url, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(command),
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch (err) {
+    const reason = err instanceof Error ? err.name : 'NetworkError';
+    throw new StorageUnavailableError(`Idempotency store request failed (${reason}).`);
+  }
   if (!res.ok) {
-    throw new Error(`Idempotency store returned HTTP ${res.status}.`);
+    throw new StorageUnavailableError(`Idempotency store returned HTTP ${res.status}.`);
   }
-  const json = (await res.json()) as { result?: T; error?: string };
+  let json: { result?: T; error?: string };
+  try {
+    json = (await res.json()) as { result?: T; error?: string };
+  } catch {
+    throw new StorageUnavailableError('Idempotency store returned invalid JSON.');
+  }
   if (json.error) {
-    throw new Error(`Idempotency store error: ${json.error}`);
+    throw new StorageUnavailableError(`Idempotency store error: ${json.error}`);
   }
   return json.result as T;
 }

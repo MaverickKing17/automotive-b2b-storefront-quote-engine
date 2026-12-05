@@ -1,4 +1,4 @@
-import { clientConfig, type PolicyItem } from './clientConfig';
+import { clientConfig, type PolicyItem } from './clientConfig.js';
 
 export type SupplierStorefrontId = 'astrateq' | 'northlink' | 'voltdepot' | 'truenorth';
 export type SupplierStorefrontCode = 'AST' | 'NLT' | 'VDS' | 'TNU';
