@@ -1171,6 +1171,14 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         {lineItems.map((item) => {
                           const product = getProductBySkuForStorefront(storefront.id, item.sku);
                           if (!product) return null;
+                          const draftQtyRaw = lineQtyDrafts[item.sku];
+                          const draftQtyCheck =
+                            draftQtyRaw !== undefined
+                              ? parsePositiveWholeNumber(draftQtyRaw, 'hardware')
+                              : null;
+                          const isInvalidQty =
+                            Boolean(lineQtyErrors[item.sku]) ||
+                            (draftQtyCheck !== null && !draftQtyCheck.valid);
                           const activeTier = getTierForQuantity(product, item.quantity);
                           const isFormalQuote = activeTier.unitPrice === null;
                           const lineTotal =
@@ -1191,10 +1199,10 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               <div className="flex items-start justify-between gap-3">
                                 <div className="min-w-0">
                                   <div
-                                    style={{ color: infoColor }}
+                                    style={{ color: isInvalidQty ? theme.badgeWarnText : infoColor }}
                                     className="text-xs font-mono-tech"
                                   >
-                                    {product.sku} · {activeTier.label}
+                                    {product.sku} · {isInvalidQty ? 'Quantity pending' : activeTier.label}
                                   </div>
                                   <div className="font-display text-sm font-bold mt-0.5">
                                     {product.name}
@@ -1225,7 +1233,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                 </button>
                               </div>
 
-                              {item.lastTierChangedTo && (
+                              {!isInvalidQty && item.lastTierChangedTo && (
                                 <div
                                   data-testid={`tier-changed-${item.sku}`}
                                   style={{
@@ -1372,7 +1380,20 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                   </div>
 
                                   <div className="text-left sm:text-right font-mono-tech">
-                                    {isFormalQuote ? (
+                                    {isInvalidQty ? (
+                                      <>
+                                        <div style={{ color: theme.textSecondary }} className="text-xs">
+                                          Awaiting valid quantity
+                                        </div>
+                                        <div
+                                          data-testid={`line-total-${item.sku}`}
+                                          style={{ color: theme.badgeWarnText }}
+                                          className="text-xs font-semibold mt-0.5"
+                                        >
+                                          Invalid quantity — total pending
+                                        </div>
+                                      </>
+                                    ) : isFormalQuote ? (
                                       <div
                                         style={{ color: theme.badgeWarnText }}
                                         className="text-xs font-semibold"

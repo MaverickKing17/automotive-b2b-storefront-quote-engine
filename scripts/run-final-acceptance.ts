@@ -210,13 +210,21 @@ async function run() {
       await page.getByTestId('qty-input-AST-104').blur();
       assert.match(await page.getByTestId('drawer-line-AST-104').innerText(), /10–49|\$319|3,190/);
 
-      // Invalid qty check in Step 1 -> blocks advance & preserves data
+      // Invalid qty check in Step 1 -> blocks advance, preserves input & shows invalid/pending line total
       await page.getByTestId('qty-input-AST-104').fill('0');
+      const zeroLineTotalText = await page.getByTestId('line-total-AST-104').innerText();
+      assert.match(zeroLineTotalText, /invalid quantity|total pending/i);
+      assert.doesNotMatch(zeroLineTotalText, /3,190|319|\$/);
+      const zeroLineCardText = await page.getByTestId('drawer-line-AST-104').innerText();
+      assert.match(zeroLineCardText, /Quantity pending/i);
+      assert.doesNotMatch(zeroLineCardText, /10–49 Units|\$319|\$3,190/);
       await page.getByTestId('step1-continue-btn').click();
       assert.equal(await page.getByTestId('drawer-step-1').isVisible(), true);
       assert.equal(await page.getByTestId('qty-input-AST-104').getAttribute('aria-invalid'), 'true');
 
-      // Restore valid qty 50 (formal quote tier)
+      // Correcting qty restores current line total calculation, then formal quote at 50
+      await page.getByTestId('qty-input-AST-104').fill('2');
+      assert.match(await page.getByTestId('line-total-AST-104').innerText(), /\$698/);
       await page.getByTestId('qty-input-AST-104').fill('50');
       await page.getByTestId('qty-input-AST-104').blur();
       assert.match(await page.getByTestId('drawer-line-AST-104').innerText(), /50\+|formal fleet quote/i);
