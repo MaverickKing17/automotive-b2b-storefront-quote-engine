@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { processRfqSubmission } from './_rfqCore.js';
 import { redactRuntimeSecrets } from './_rfqEmail.js';
+import { checkRfqRateLimit } from './_rfqRateLimit.js';
 
 const MAX_BODY_BYTES = 1024 * 1024; // 1 MB
 
@@ -110,6 +111,18 @@ export default async function handler(
       ok: false,
       code: 'UNSUPPORTED_MEDIA_TYPE',
       error: 'Unsupported Content-Type. Use application/json.',
+    });
+    return;
+  }
+
+  const rateLimit = await checkRfqRateLimit(req);
+  if (!rateLimit.allowed) {
+    res.setHeader('Retry-After', String(rateLimit.retryAfterSeconds));
+    sendJson(res, 429, {
+      ok: false,
+      code: 'RATE_LIMITED',
+      error:
+        'Too many quotation requests from this connection. Please wait a few minutes and try again; your entered quote data has been preserved.',
     });
     return;
   }

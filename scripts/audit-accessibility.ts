@@ -343,10 +343,20 @@ async function run() {
           const drawer = page.getByTestId('quote-drawer');
           await drawer.waitFor({ state: 'visible' });
 
-          // Focus trap inside Step 1
+          // Focus trap inside Step 1 (Shift+Tab + complete forward Tab wrap)
+          const initialFocusLabel = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || '');
+          assert.equal(initialFocusLabel, 'Close quote drawer', `${store}: QuoteDrawer should open with focus on Close button`);
           await page.keyboard.press('Shift+Tab');
           const step1Trap = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="quote-drawer"]')));
           assert.equal(step1Trap, true, `${store}: Shift+Tab must remain trapped inside QuoteDrawer`);
+          await page.keyboard.press('Tab');
+          const wrappedBackToClose = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') || '');
+          assert.equal(wrappedBackToClose, 'Close quote drawer', `${store}: Forward Tab from last drawer element must wrap to Close button`);
+          for (let stepIdx = 0; stepIdx < 25; stepIdx++) {
+            await page.keyboard.press('Tab');
+            const insideDrawer = await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="quote-drawer"]')));
+            assert.equal(insideDrawer, true, `${store}: Forward Tab step ${stepIdx + 1} escaped QuoteDrawer`);
+          }
           const drawerStep1Audit = (await page.evaluate(IN_PAGE_AUDIT_EXPR)) as AuditReport;
           assert.equal(drawerStep1Audit.contrastFailures.length, 0, `${store}: Drawer Step 1 contrast failures: ${JSON.stringify(drawerStep1Audit.contrastFailures)}`);
           assert.equal(drawerStep1Audit.smallTapTargets.length, 0, `${store}: Drawer Step 1 small tap targets: ${JSON.stringify(drawerStep1Audit.smallTapTargets)}`);

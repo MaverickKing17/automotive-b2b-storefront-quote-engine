@@ -598,11 +598,12 @@ export const clientConfig = {
       title: 'Privacy Policy',
       demoTag: 'Demo placeholder — supplier config required',
       summary:
-        'Explains how fleet contact details and vehicle configurations are stored in this demo intake portal.',
+        'Explains how fleet contact details and vehicle configurations are stored in this demo intake portal, with data-retention placeholders awaiting supplier terms.',
       fullText: [
         'Demonstration policy text — Privacy & Data Handling for Astrateq Gadgets Demo Portal.',
         'Contact details, vehicle groups, and deployment parameters are used solely to assemble your quotation request.',
         'Draft quote progress stays saved in your browser while you prepare your request, and submitted requests use the demonstration intake route unless a configured supplier destination is active.',
+        'Data retention placeholder (supplier configuration required): RFQ intake records are held solely for demonstration testing. Supplier-approved retention periods, deletion request contacts, and legal privacy terms must be configured before live pilot rollout.',
       ],
     },
     {

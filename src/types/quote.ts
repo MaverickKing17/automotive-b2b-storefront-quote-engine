@@ -75,6 +75,28 @@ export interface ContactDetails {
   projectNotes?: string;
 }
 
+export interface RfqDeliveryProof {
+  frontendConfirmation: {
+    stage: 'client-ui-only';
+    issuedByServer: false;
+    allowedAfterServerConfirmation: boolean;
+  };
+  durableRecording: {
+    confirmed: boolean;
+    recordedAt?: string;
+  };
+  providerAcceptance: {
+    confirmed: boolean;
+    attempted: boolean;
+    acceptedAt?: string;
+  };
+  mailboxReceipt: {
+    confirmed: false;
+    verifiableByServer: false;
+    status: 'not-verified-by-mail-transport';
+  };
+}
+
 export interface SubmittedRfqRecord {
   quoteId?: string;
   idempotencyKey: string;
@@ -84,6 +106,7 @@ export interface SubmittedRfqRecord {
   deliveryStatus: string;
   externalDeliveryConfigured: boolean;
   emailDelivered?: boolean;
+  deliveryProof?: RfqDeliveryProof;
   payload: Record<string, unknown>;
 }
 

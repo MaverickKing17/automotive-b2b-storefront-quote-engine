@@ -159,7 +159,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onSearchChange('')}
                 aria-label="Clear search"
                 style={{ color: theme.textMuted }}
-                className="absolute right-0.5 w-8 h-8 flex items-center justify-center rounded-full cursor-pointer"
+                className="absolute right-0 w-9 h-9 flex items-center justify-center rounded-full cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -266,7 +266,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onSearchChange('')}
                 aria-label="Clear mobile search"
                 style={{ color: theme.textMuted }}
-                className="absolute right-1 top-1 w-8 h-8 flex items-center justify-center rounded-full cursor-pointer"
+                className="absolute right-0.5 top-0.5 w-9 h-9 flex items-center justify-center rounded-full cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

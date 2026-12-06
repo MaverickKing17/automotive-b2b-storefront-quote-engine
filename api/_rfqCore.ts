@@ -33,12 +33,36 @@ export type RfqOutcomeCode =
   | 'RFQ_SUBMITTED'
   | 'DUPLICATE_REPLAY'
   | 'VALIDATION_ERROR'
+  | 'SPAM_REJECTED'
+  | 'RATE_LIMITED'
   | 'IDEMPOTENCY_CONFLICT'
   | 'IDEMPOTENCY_IN_PROGRESS'
   | 'STORAGE_ERROR'
   | 'CONFIGURATION_ERROR'
   | 'PROVIDER_ERROR'
   | 'PROVIDER_TIMEOUT';
+
+export interface RfqDeliveryProof {
+  frontendConfirmation: {
+    stage: 'client-ui-only';
+    issuedByServer: false;
+    allowedAfterServerConfirmation: boolean;
+  };
+  durableRecording: {
+    confirmed: boolean;
+    recordedAt?: string;
+  };
+  providerAcceptance: {
+    confirmed: boolean;
+    attempted: boolean;
+    acceptedAt?: string;
+  };
+  mailboxReceipt: {
+    confirmed: false;
+    verifiableByServer: false;
+    status: 'not-verified-by-mail-transport';
+  };
+}
 
 export interface RfqProcessResult {
   httpStatus: number;
@@ -48,6 +72,37 @@ export interface RfqProcessResult {
 export interface RfqSubmissionDeps {
   sendEmail?: (record: RfqEmailRecord, config: EmailRoutingConfig) => Promise<EmailDeliveryResult>;
   isSupplierPilotReady?: (storefrontId: SupplierStorefrontId) => boolean;
+}
+
+function buildDeliveryProof(params: {
+  durableRecorded: boolean;
+  recordedAt?: string;
+  providerAttempted: boolean;
+  providerAccepted: boolean;
+  acceptedAt?: string;
+  allowFrontendConfirmation: boolean;
+}): RfqDeliveryProof {
+  return {
+    frontendConfirmation: {
+      stage: 'client-ui-only',
+      issuedByServer: false,
+      allowedAfterServerConfirmation: params.allowFrontendConfirmation,
+    },
+    durableRecording: {
+      confirmed: params.durableRecorded,
+      ...(params.durableRecorded && params.recordedAt ? { recordedAt: params.recordedAt } : {}),
+    },
+    providerAcceptance: {
+      confirmed: params.providerAccepted,
+      attempted: params.providerAttempted,
+      ...(params.providerAccepted && params.acceptedAt ? { acceptedAt: params.acceptedAt } : {}),
+    },
+    mailboxReceipt: {
+      confirmed: false,
+      verifiableByServer: false,
+      status: 'not-verified-by-mail-transport',
+    },
+  };
 }
 
 function buildPublicEmailDeliveryMeta(meta: {
@@ -81,6 +136,15 @@ function toPublicRfqRecord(entry: PersistedRfqEntry) {
       attempted: Boolean(entry.emailDelivery?.attempted),
       delivered: Boolean(entry.emailDelivery?.delivered),
       sentAt: entry.emailDelivery?.sentAt,
+    }),
+    deliveryProof: buildDeliveryProof({
+      durableRecorded: true,
+      recordedAt: entry.persistedAt,
+      providerAttempted: Boolean(entry.emailDelivery?.attempted),
+      providerAccepted: entry.status === 'delivered' && Boolean(entry.emailDelivery?.delivered),
+      acceptedAt: entry.emailDelivery?.sentAt,
+      allowFrontendConfirmation:
+        entry.status === 'delivered' && Boolean(entry.emailDelivery?.delivered),
     }),
     payload: entry.payload,
   };
@@ -241,6 +305,21 @@ export async function processRfqSubmission(
         error: 'Request body could not be serialized.',
       },
     };
+  }
+
+  // Honeypot anti-automation trap: reject silently-filled hidden bot fields without affecting legitimate submissions
+  for (const trapKey of ['honeypot', 'companyWebsite', 'website'] as const) {
+    const trapVal = rawBody[trapKey];
+    if (typeof trapVal === 'string' && trapVal.trim().length > 0) {
+      return {
+        httpStatus: 400,
+        body: {
+          ok: false,
+          code: 'SPAM_REJECTED' satisfies RfqOutcomeCode,
+          error: 'RFQ submission could not be accepted.',
+        },
+      };
+    }
   }
 
   const fieldErrors: Record<string, string> = {};
@@ -522,7 +601,13 @@ export async function processRfqSubmission(
       fieldErrors
     );
     if (additionalEquipmentNotes) {
-      sanitizedDeployment.additionalEquipmentNotes = additionalEquipmentNotes;
+      const linkMatches = additionalEquipmentNotes.match(/https?:\/\//gi) ?? [];
+      if (linkMatches.length > 5) {
+        fieldErrors['deployment.additionalEquipmentNotes'] =
+          'Additional equipment notes contain too many URLs.';
+      } else {
+        sanitizedDeployment.additionalEquipmentNotes = additionalEquipmentNotes;
+      }
     }
   }
 
@@ -538,19 +623,25 @@ export async function processRfqSubmission(
       { required: true, min: 2, max: 120 },
       fieldErrors
     );
+    if (sanitizedContact.fullName && /[\r\n]/.test(sanitizedContact.fullName)) {
+      fieldErrors['contact.fullName'] = 'Full name cannot contain line breaks.';
+    }
     sanitizedContact.companyName = readBoundedString(
       c.companyName,
       'contact.companyName',
       { required: true, min: 1, max: 160 },
       fieldErrors
     );
+    if (sanitizedContact.companyName && /[\r\n]/.test(sanitizedContact.companyName)) {
+      fieldErrors['contact.companyName'] = 'Company name cannot contain line breaks.';
+    }
     const workEmail = readBoundedString(
       c.workEmail,
       'contact.workEmail',
       { required: true, max: 254 },
       fieldErrors
     );
-    if (workEmail && !isValidContactEmail(workEmail)) {
+    if (workEmail && (!isValidContactEmail(workEmail) || /[\r\n]/.test(workEmail))) {
       fieldErrors['contact.workEmail'] = 'A valid business email address is required.';
     } else {
       sanitizedContact.workEmail = workEmail;
@@ -562,7 +653,7 @@ export async function processRfqSubmission(
       { required: true, max: 40 },
       fieldErrors
     );
-    if (phone && !isValidContactPhone(phone)) {
+    if (phone && (!isValidContactPhone(phone) || /[\r\n]/.test(phone))) {
       fieldErrors['contact.phone'] =
         'A valid contact telephone number (7 to 20 digits, standard formatting) is required.';
     } else {
@@ -586,7 +677,12 @@ export async function processRfqSubmission(
       fieldErrors
     );
     if (projectNotes) {
-      sanitizedContact.projectNotes = projectNotes;
+      const linkMatches = projectNotes.match(/https?:\/\//gi) ?? [];
+      if (linkMatches.length > 5) {
+        fieldErrors['contact.projectNotes'] = 'Project notes contain too many URLs.';
+      } else {
+        sanitizedContact.projectNotes = projectNotes;
+      }
     }
   }
 
@@ -665,6 +761,14 @@ export async function processRfqSubmission(
             delivered: true,
             sentAt: existing.emailDelivery.sentAt,
           });
+          const deliveryProof = buildDeliveryProof({
+            durableRecorded: true,
+            recordedAt: existing.persistedAt,
+            providerAttempted: true,
+            providerAccepted: true,
+            acceptedAt: existing.emailDelivery.sentAt,
+            allowFrontendConfirmation: true,
+          });
           return {
             httpStatus: 200,
             body: {
@@ -680,6 +784,7 @@ export async function processRfqSubmission(
               supplierPilotReady,
               externalDeliveryConfigured: supplierPilotReady,
               emailDelivery: publicEmailDelivery,
+              deliveryProof,
               record: toPublicRfqRecord({
                 ...existing,
                 createdAt: createdTimestamp,
@@ -760,6 +865,13 @@ export async function processRfqSubmission(
               attempted: false,
               delivered: false,
             }),
+            deliveryProof: buildDeliveryProof({
+              durableRecorded: recordPreserved,
+              recordedAt: recordPreserved ? persistedAt : undefined,
+              providerAttempted: false,
+              providerAccepted: false,
+              allowFrontendConfirmation: false,
+            }),
           },
         };
       }
@@ -796,6 +908,12 @@ export async function processRfqSubmission(
             routingMode,
             supplierConfigurationStatus: routingMode,
             supplierPilotReady,
+            deliveryProof: buildDeliveryProof({
+              durableRecorded: false,
+              providerAttempted: false,
+              providerAccepted: false,
+              allowFrontendConfirmation: false,
+            }),
           },
         };
       }
@@ -861,6 +979,13 @@ export async function processRfqSubmission(
                 delivered: true,
                 sentAt: delivery.sentAt,
               }),
+              deliveryProof: buildDeliveryProof({
+                durableRecorded: false,
+                providerAttempted: true,
+                providerAccepted: true,
+                acceptedAt: delivery.sentAt,
+                allowFrontendConfirmation: false,
+              }),
             },
           };
         }
@@ -870,6 +995,14 @@ export async function processRfqSubmission(
           attempted: true,
           delivered: true,
           sentAt: delivery.sentAt,
+        });
+        const deliveryProof = buildDeliveryProof({
+          durableRecorded: true,
+          recordedAt: persistedAt,
+          providerAttempted: true,
+          providerAccepted: true,
+          acceptedAt: delivery.sentAt,
+          allowFrontendConfirmation: true,
         });
 
         return {
@@ -888,6 +1021,7 @@ export async function processRfqSubmission(
             supplierPilotReady,
             externalDeliveryConfigured: supplierPilotReady,
             emailDelivery: publicEmailDelivery,
+            deliveryProof,
             record: toPublicRfqRecord(entry),
           },
         };
@@ -934,6 +1068,13 @@ export async function processRfqSubmission(
               configured: true,
               attempted: true,
               delivered: false,
+            }),
+            deliveryProof: buildDeliveryProof({
+              durableRecorded: recordPreserved,
+              recordedAt: recordPreserved ? persistedAt : undefined,
+              providerAttempted: true,
+              providerAccepted: false,
+              allowFrontendConfirmation: false,
             }),
           },
         };

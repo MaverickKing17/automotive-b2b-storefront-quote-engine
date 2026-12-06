@@ -11,6 +11,7 @@ import {
   redactRuntimeSecrets,
 } from './api/_rfqEmail.js';
 import { processRfqSubmission } from './api/_rfqCore.js';
+import { checkRfqRateLimit } from './api/_rfqRateLimit.js';
 import {
   findRfqByQuoteId,
   getStorageBackendInfo,
@@ -205,6 +206,19 @@ export function createApiApp() {
         ok: false,
         code: 'UNSUPPORTED_MEDIA_TYPE',
         error: 'Unsupported Content-Type. Use application/json.',
+      });
+      return;
+    }
+
+    const rateLimit = await checkRfqRateLimit(req);
+    if (!rateLimit.allowed) {
+      res.setHeader('Retry-After', String(rateLimit.retryAfterSeconds));
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(429).json({
+        ok: false,
+        code: 'RATE_LIMITED',
+        error:
+          'Too many quotation requests from this connection. Please wait a few minutes and try again; your entered quote data has been preserved.',
       });
       return;
     }

@@ -466,6 +466,18 @@ async function main() {
     assert.equal(failRes.body.code, 'PROVIDER_ERROR');
     assert.equal(failRes.body.recordPreserved, true);
     assert.match(String(failRes.body.quoteId), /^RFQ-AST-\d{6}$/);
+    const failProof = failRes.body.deliveryProof as {
+      frontendConfirmation: { issuedByServer: boolean; allowedAfterServerConfirmation: boolean };
+      durableRecording: { confirmed: boolean };
+      providerAcceptance: { confirmed: boolean; attempted: boolean };
+      mailboxReceipt: { confirmed: boolean; verifiableByServer: boolean };
+    };
+    assert.equal(failProof.frontendConfirmation.issuedByServer, false);
+    assert.equal(failProof.frontendConfirmation.allowedAfterServerConfirmation, false);
+    assert.equal(failProof.durableRecording.confirmed, true);
+    assert.equal(failProof.providerAcceptance.attempted, true);
+    assert.equal(failProof.providerAcceptance.confirmed, false);
+    assert.equal(failProof.mailboxReceipt.confirmed, false);
 
     const failedRecord = await findRfqByIdempotencyKey(providerFailKey);
     assert.ok(failedRecord, 'Failed delivery must preserve durable RFQ record');
@@ -491,6 +503,19 @@ async function main() {
     assert.equal(recoverRes.body.code, 'RFQ_SUBMITTED');
     assert.equal(recoverRes.body.quoteId, failRes.body.quoteId, 'Recovery retry must preserve original quoteId');
     assert.equal(getTestCapturedEmails().length, 1);
+    const successProof = recoverRes.body.deliveryProof as {
+      frontendConfirmation: { issuedByServer: boolean; allowedAfterServerConfirmation: boolean };
+      durableRecording: { confirmed: boolean };
+      providerAcceptance: { confirmed: boolean; attempted: boolean };
+      mailboxReceipt: { confirmed: boolean; verifiableByServer: boolean };
+    };
+    assert.equal(successProof.frontendConfirmation.issuedByServer, false);
+    assert.equal(successProof.frontendConfirmation.allowedAfterServerConfirmation, true);
+    assert.equal(successProof.durableRecording.confirmed, true);
+    assert.equal(successProof.providerAcceptance.attempted, true);
+    assert.equal(successProof.providerAcceptance.confirmed, true);
+    assert.equal(successProof.mailboxReceipt.confirmed, false);
+    assert.equal(successProof.mailboxReceipt.verifiableByServer, false);
 
     const recoveredRecord = await findRfqByIdempotencyKey(providerFailKey);
     assert.equal(recoveredRecord?.status, 'delivered');
@@ -509,6 +534,37 @@ async function main() {
     assert.equal(storageFailRes.json.ok, false);
     assert.equal(storageFailRes.json.code, 'STORAGE_ERROR');
     assert.equal(getTestCapturedEmails().length, 0, 'Storage unavailability must not send email');
+
+    // 5c. Spam & abuse protections: honeypot, URL stuffing, and burst rate limit
+    clearTestCapturedEmails();
+    const honeypotRes = await processRfqSubmission({
+      ...createSamplePayload(`rfq-spam-hp-${crypto.randomUUID()}`, 5),
+      honeypot: 'https://bot-promo.invalid',
+    });
+    assert.equal(honeypotRes.httpStatus, 400);
+    assert.equal(honeypotRes.body.code, 'SPAM_REJECTED');
+
+    const linkSpamPayload = createSamplePayload(`rfq-spam-links-${crypto.randomUUID()}`, 5);
+    linkSpamPayload.contact = {
+      ...linkSpamPayload.contact,
+      projectNotes:
+        'https://a.invalid https://b.invalid https://c.invalid https://d.invalid https://e.invalid https://f.invalid',
+    };
+    const linkSpamRes = await processRfqSubmission(linkSpamPayload);
+    assert.equal(linkSpamRes.httpStatus, 400);
+    assert.equal(linkSpamRes.body.code, 'VALIDATION_ERROR');
+    assert.equal(getTestCapturedEmails().length, 0, 'Spam rejections must send 0 emails');
+
+    const { checkRfqRateLimit, resetMemoryRateLimits } = await import('../api/_rfqRateLimit.js');
+    resetMemoryRateLimits();
+    const rl1 = await checkRfqRateLimit('203.0.113.42', { limit: 2, windowSeconds: 60, bypassTestMode: true });
+    const rl2 = await checkRfqRateLimit('203.0.113.42', { limit: 2, windowSeconds: 60, bypassTestMode: true });
+    const rl3 = await checkRfqRateLimit('203.0.113.42', { limit: 2, windowSeconds: 60, bypassTestMode: true });
+    assert.equal(rl1.allowed, true);
+    assert.equal(rl2.allowed, true);
+    assert.equal(rl3.allowed, false);
+    assert.ok(rl3.retryAfterSeconds >= 1);
+    resetMemoryRateLimits();
 
     // 6. Secret redaction verification across all responses and persisted store
     const localJsonRaw = await fs.readFile(tmpStoreFile, 'utf8');

@@ -405,11 +405,12 @@ function buildDemoStorefrontPolicies(brandName: string, scopeSummary: string): P
       id: 'privacy',
       title: 'Privacy Policy',
       demoTag: 'Demo placeholder — supplier config required',
-      summary: `Demo placeholder policy text: Procurement contact, site, and vehicle data retained strictly for RFQ intake and engineering review.`,
+      summary: `Demo placeholder policy text: Procurement contact, site, and vehicle data retained strictly for RFQ intake, with retention schedule awaiting supplier approval.`,
       fullText: [
         `Demo placeholder policy text — Privacy Policy for ${brandName} (supplier configuration required before pilot use).`,
         'Contact details, deployment parameters, and vehicle groups submitted through this portal are recorded for demonstration intake and quotation review.',
         'No consumer payment details are collected on this B2B quote platform.',
+        'Data retention placeholder (supplier configuration required): Submitted demonstration intake entries are not governed by a live commercial retention schedule. Supplier-approved retention durations, deletion contacts, and formal legal privacy disclosures must be published before pilot launch.',
       ],
     },
     {

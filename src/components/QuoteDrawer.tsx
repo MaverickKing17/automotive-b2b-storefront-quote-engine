@@ -49,6 +49,7 @@ import type {
   FitmentStatus,
   PersistedQuoteState,
   PowerSourceOption,
+  RfqDeliveryProof,
   SubmittedRfqRecord,
   VehicleGroup,
   VehicleSelection,
@@ -250,6 +251,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   const [step1Error, setStep1Error] = useState<string | null>(null);
   const [step2FieldErrors, setStep2FieldErrors] = useState<ContactFieldErrors>({});
   const [step2Error, setStep2Error] = useState<string | null>(null);
+  const [honeypotValue, setHoneypotValue] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [pendingFocus, setPendingFocus] = useState<{
@@ -307,6 +309,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     setStep1Error(null);
     setStep2FieldErrors({});
     setStep2Error(null);
+    setHoneypotValue('');
   }, [storefront.id]);
 
   useEffect(() => {
@@ -630,6 +633,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         provinceOrRegion: contact.provinceOrRegion?.trim() || '',
         projectNotes: contact.projectNotes?.trim() || '',
       },
+      honeypot: honeypotValue,
     };
 
     const externalWebhook = storefront.webhookUrl.trim();
@@ -671,6 +675,13 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         );
       }
 
+      const proofObj =
+        responseData &&
+        typeof responseData.deliveryProof === 'object' &&
+        responseData.deliveryProof !== null
+          ? (responseData.deliveryProof as RfqDeliveryProof)
+          : undefined;
+
       if (!externalWebhook) {
         const emailMeta =
           responseData &&
@@ -678,15 +689,22 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
           responseData.emailDelivery !== null
             ? (responseData.emailDelivery as { delivered?: unknown })
             : null;
+        const durableRecordedOk = proofObj
+          ? proofObj.durableRecording?.confirmed === true
+          : responseData?.recordPreserved !== false;
+        const providerAcceptedOk = proofObj
+          ? proofObj.providerAcceptance?.confirmed === true
+          : emailMeta?.delivered === true;
         if (
           !responseData ||
           responseData.ok !== true ||
           typeof responseData.quoteId !== 'string' ||
           !responseData.quoteId.trim() ||
-          emailMeta?.delivered !== true
+          !durableRecordedOk ||
+          !providerAcceptedOk
         ) {
           throw new Error(
-            'The quotation intake service did not confirm acceptance with a quote reference. Your entered quote data has been preserved.'
+            'The quotation intake service did not confirm durable recording and mail acceptance with a quote reference. Your entered quote data has been preserved.'
           );
         }
       }
@@ -728,7 +746,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
           : undefined;
 
       const externalConfigured = Boolean(externalWebhook);
-      const emailDelivered = Boolean(emailDeliveryObj?.delivered);
+      const emailDelivered = Boolean(
+        proofObj ? proofObj.providerAcceptance?.confirmed : emailDeliveryObj?.delivered
+      );
       const isPilotConfirmedEmail =
         !externalConfigured && emailDelivered && isSupplierComplete && serverPilotReady;
       const isPilotConfirmedWebhook = externalConfigured && isSupplierComplete;
@@ -744,7 +764,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
       const deliveryStatus = isPilotConfirmedWebhook
         ? 'Submitted and accepted by the configured supplier destination.'
         : isPilotConfirmedEmail
-          ? `Your RFQ was accepted and emailed to the configured ${storefront.brandName} supplier recipient.`
+          ? `Your RFQ was recorded and accepted by the mail provider for delivery to the configured ${storefront.brandName} supplier recipient (mailbox receipt is handled by the recipient mail system).`
           : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
 
       onSetSubmittedRecord({
@@ -756,6 +776,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         deliveryStatus,
         externalDeliveryConfigured: isPilotConfirmedEmail || isPilotConfirmedWebhook,
         emailDelivered,
+        deliveryProof: proofObj,
         payload: persistedRecordPayload,
       });
     } catch (err) {
@@ -787,6 +808,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     setStep1Error(null);
     setStep2FieldErrors({});
     setStep2Error(null);
+    setHoneypotValue('');
     setSubmitError(null);
     onResetQuote();
   };
@@ -1020,7 +1042,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
                     <p style={{ color: theme.textMuted }} className="text-xs font-mono-tech">
                       {isPilotConfirmed
-                        ? 'Configured supplier intake — formal quote terms and 50+ unit allocations remain subject to supplier quotation.'
+                        ? 'Configured supplier intake — recorded and accepted for dispatch; mailbox receipt is governed by the recipient mail system, and 50+ unit allocations remain subject to formal supplier quotation.'
                         : 'Demonstration storefront — no commercial order, checkout payment, or live supplier dispatch has been processed.'}
                     </p>
                   </div>
@@ -2675,6 +2697,19 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   <p style={{ color: theme.textSecondary }} className="text-sm">
                     Provide your fleet procurement contact details to submit the {storefront.brandName} RFQ.
                   </p>
+
+                  <div className="hidden" aria-hidden="true">
+                    <label htmlFor="rfq-company-website">Leave this field empty</label>
+                    <input
+                      id="rfq-company-website"
+                      name="companyWebsite"
+                      type="text"
+                      tabIndex={-1}
+                      autoComplete="off"
+                      value={honeypotValue}
+                      onChange={(e) => setHoneypotValue(e.target.value)}
+                    />
+                  </div>
 
                   <div className="space-y-4">
                     <div>
