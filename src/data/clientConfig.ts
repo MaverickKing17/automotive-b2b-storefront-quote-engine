@@ -601,8 +601,8 @@ export const clientConfig = {
         'Explains how fleet contact details and vehicle configurations are stored in this demo intake portal.',
       fullText: [
         'Demonstration policy text — Privacy & Data Handling for Astrateq Gadgets Demo Portal.',
-        'Contact details, vehicle groups, and deployment parameters are used to assemble your structured RFQ payload.',
-        'Draft quote progress is cached in your browser localStorage, and submitted RFQs are posted to the local demonstration backend (/api/rfq) unless an external supplier webhook is explicitly configured.',
+        'Contact details, vehicle groups, and deployment parameters are used solely to assemble your quotation request.',
+        'Draft quote progress stays saved in your browser while you prepare your request, and submitted requests use the demonstration intake route unless a configured supplier destination is active.',
       ],
     },
     {

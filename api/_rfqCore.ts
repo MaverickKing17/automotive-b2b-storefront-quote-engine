@@ -593,7 +593,7 @@ export async function processRfqSubmission(
   const errorKeys = Object.keys(fieldErrors);
   if (errorKeys.length > 0 || !storefrontMeta) {
     const firstMessage =
-      fieldErrors[errorKeys[0]] || 'Invalid RFQ submission payload.';
+      fieldErrors[errorKeys[0]] || 'Please review your quotation request details.';
     return {
       httpStatus: 400,
       body: {
@@ -652,7 +652,7 @@ export async function processRfqSubmission(
               ok: false,
               code: 'IDEMPOTENCY_CONFLICT' satisfies RfqOutcomeCode,
               error:
-                'This idempotencyKey was already used for a different RFQ payload. Modify the key or start a new quote.',
+                'This submission reference was already used for a different quotation request. Start a new quote to submit updated details.',
             },
           };
         }
@@ -712,10 +712,10 @@ export async function processRfqSubmission(
         const internalConfigMessage = `RFQ configuration incomplete. ${internalReasons.join('; ')}.`;
         const publicConfigMessage =
           !emailConfig.configured && !storageInfo.durable
-            ? 'RFQ submission could not be completed because server-side supplier routing and durable intake storage are not configured.'
+            ? 'RFQ submission could not be completed because the RFQ destination is pending supplier confirmation and intake recording is not yet active.'
             : !emailConfig.configured
-              ? 'RFQ submission could not be completed because server-side supplier routing is not configured.'
-              : 'RFQ submission could not be completed because durable intake storage is not configured.';
+              ? 'RFQ submission could not be completed because the RFQ destination is pending supplier confirmation.'
+              : 'RFQ submission could not be completed because intake recording is not yet active.';
 
         const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
           configured: emailConfig.configured,

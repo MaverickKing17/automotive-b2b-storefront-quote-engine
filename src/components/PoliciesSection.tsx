@@ -84,7 +84,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   const emailValue = readiness
     ? emailConfigured
       ? readiness.resolvedDisplay.contactEmailDisplay
-      : 'Pending supplier email configuration (RFQs route server-side)'
+      : 'Supplier contact email pending configuration'
     : '';
 
   const phoneValue = readiness
@@ -101,7 +101,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
 
   const rfqRoutingValue = readiness
     ? readiness.resolvedDisplay.rfqRoutingDisplay
-    : 'Configured server-side; recipient address stays hidden from browser';
+    : 'RFQ destination pending supplier confirmation';
 
   const policyStatusValue = readiness
     ? readiness.approvalFlags.policiesSupplierApproved
@@ -352,7 +352,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech uppercase tracking-wider"
                   >
                     <Route className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                    <span>RFQ Routing Status</span>
+                    <span>RFQ Destination Status</span>
                   </dt>
                   <dd style={{ color: bodyTextColor }} className="pl-5 leading-relaxed break-words [overflow-wrap:anywhere]">
                     {rfqRoutingValue}

@@ -136,9 +136,9 @@ function sanitizeRoutingLabelForDisplay(
     EMAIL_RE.test(trimmed) ||
     trimmed.includes('@')
   ) {
-    return 'Configured server-side; recipient address stays hidden from browser (destination pending supplier confirmation)';
+    return 'RFQ destination pending supplier confirmation (demonstration intake route)';
   }
-  return `Configured server-side (${trimmed}); recipient address stays hidden from browser`;
+  return `Configured supplier intake (${trimmed})`;
 }
 
 function arePoliciesSupplierApproved(config: SupplierConfiguration): boolean {
@@ -238,10 +238,10 @@ export function checkSupplierConfigurationCompleteness(
   if (!routingConfigured) {
     missingFields.push({
       key: 'rfqRecipientRouting',
-      label: 'RFQ routing status',
+      label: 'RFQ destination status',
       reason: routingContainsEmail
-        ? 'Routing label must not contain an email address; use a plain routing label while keeping the recipient server-side.'
-        : 'Server-side RFQ destination routing is pending supplier confirmation.',
+        ? 'Destination label must be a general desk name without an email address.'
+        : 'RFQ destination pending supplier confirmation.',
     });
   } else {
     configuredFields.push('rfqRecipientRouting');
@@ -408,7 +408,7 @@ function buildDemoStorefrontPolicies(brandName: string, scopeSummary: string): P
       summary: `Demo placeholder policy text: Procurement contact, site, and vehicle data retained strictly for RFQ intake and engineering review.`,
       fullText: [
         `Demo placeholder policy text — Privacy Policy for ${brandName} (supplier configuration required before pilot use).`,
-        'Contact details, deployment parameters, and vehicle groups submitted via the Quote Engine are sent to the RFQ backend strictly for quotation review.',
+        'Contact details, deployment parameters, and vehicle groups submitted through this portal are recorded for demonstration intake and quotation review.',
         'No consumer payment details are collected on this B2B quote platform.',
       ],
     },

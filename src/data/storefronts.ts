@@ -1425,7 +1425,7 @@ export const STOREFRONTS: Record<StorefrontId, StorefrontConfig> = {
         step: '03',
         title: 'Review electrical RFQ',
         description:
-          'Submit depot infrastructure quantities and electrical constraints to the VoltDepot backend for formal site engineering quotation.',
+          'Submit depot infrastructure quantities and electrical constraints through the quotation request for formal site engineering review.',
       },
     ],
     policies: SUPPLIER_CONFIGS.voltdepot.policies,

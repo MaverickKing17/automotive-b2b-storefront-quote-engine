@@ -469,7 +469,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       Telematics &amp; Connectivity Deployment Profile
                     </h3>
                     <p style={{ color: theme.textSecondary }} className="text-xs">
-                      Selections carry directly into your NorthLink corporate RFQ payload.
+                      Selections carry directly into your NorthLink corporate quotation request.
                     </p>
                   </div>
                   <button

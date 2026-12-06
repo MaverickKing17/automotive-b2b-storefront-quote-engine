@@ -686,7 +686,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
           emailMeta?.delivered !== true
         ) {
           throw new Error(
-            'Intake server did not confirm acceptance with a quote reference. Your entered quote data has been preserved.'
+            'The quotation intake service did not confirm acceptance with a quote reference. Your entered quote data has been preserved.'
           );
         }
       }
@@ -742,10 +742,10 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
           : 'demo-intake';
 
       const deliveryStatus = isPilotConfirmedWebhook
-        ? 'Submitted and accepted by the configured supplier intake endpoint.'
+        ? 'Submitted and accepted by the configured supplier destination.'
         : isPilotConfirmedEmail
           ? `Your RFQ was accepted and emailed to the configured ${storefront.brandName} supplier recipient.`
-          : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier recipient routing and commercial order processing are inactive.';
+          : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
 
       onSetSubmittedRecord({
         quoteId: returnedQuoteId,
@@ -761,13 +761,13 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         setSubmitError(
-          'Request timed out after 15 seconds while waiting for the intake server. Your entered quote data has been preserved; please retry.'
+          'Request timed out after 15 seconds while waiting for confirmation. Your entered quote data has been preserved; please retry.'
         );
       } else {
         const message =
           err instanceof Error
             ? err.message
-            : 'Unable to reach the quotation intake server. Your entered quote data has been preserved; please try again.';
+            : 'Unable to reach the quotation intake service. Your entered quote data has been preserved; please try again.';
         setSubmitError(message);
       }
     } finally {
@@ -945,7 +945,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
               const isPilotConfirmed = isPilotWebhook || isPilotEmailRouted;
               const displayedStatusCopy = isPilotConfirmed
                 ? submittedRecord.deliveryStatus
-                : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier recipient routing and commercial order processing are inactive.';
+                : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
 
               return (
                 <div className="space-y-5" data-testid="rfq-confirmation">
@@ -967,7 +967,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                       <FileCheck2 className="w-4 h-4" aria-hidden="true" />
                       <span>
                         {isPilotWebhook
-                          ? 'Supplier Endpoint Accepted'
+                          ? 'Supplier Destination Accepted'
                           : isPilotEmailRouted
                             ? 'Supplier Email Accepted'
                             : 'Demonstration Intake Route'}
@@ -1021,7 +1021,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                     <p style={{ color: theme.textMuted }} className="text-xs font-mono-tech">
                       {isPilotConfirmed
                         ? 'Configured supplier intake — formal quote terms and 50+ unit allocations remain subject to supplier quotation.'
-                        : 'Demonstration storefront — no commercial order, checkout payment, or live supplier recipient dispatch has been processed.'}
+                        : 'Demonstration storefront — no commercial order, checkout payment, or live supplier dispatch has been processed.'}
                     </p>
                   </div>
 
@@ -2038,7 +2038,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                     onChange={(e) =>
                                       onUpdateVehicleGroup(group.id, { groupLabel: e.target.value })
                                     }
-                                    placeholder="e.g. Ontario Corridor Delivery Vans"
+                                    placeholder="e.g., Regional Fleet Group A"
                                     style={inputStyle}
                                     className="w-full h-10 rounded-xs border px-3 text-xs"
                                   />
@@ -2676,7 +2676,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         value={contact.fullName}
                         onChange={(e) => handleContactFieldChange('fullName', e.target.value)}
                         onBlur={(e) => handleContactFieldBlur('fullName', e.target.value)}
-                        placeholder="Jordan Alvarez"
+                        placeholder="e.g., First & Last Name"
                         style={{
                           ...inputStyle,
                           borderColor: step2FieldErrors.fullName
@@ -2718,7 +2718,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         value={contact.companyName}
                         onChange={(e) => handleContactFieldChange('companyName', e.target.value)}
                         onBlur={(e) => handleContactFieldBlur('companyName', e.target.value)}
-                        placeholder="Northern Corridor Logistics Ltd."
+                        placeholder="e.g., Example Fleet Company"
                         style={{
                           ...inputStyle,
                           borderColor: step2FieldErrors.companyName
@@ -2761,7 +2761,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           value={contact.workEmail}
                           onChange={(e) => handleContactFieldChange('workEmail', e.target.value)}
                           onBlur={(e) => handleContactFieldBlur('workEmail', e.target.value)}
-                          placeholder="j.alvarez@corridorlogistics.ca"
+                          placeholder="e.g., name@example.com"
                           style={{
                             ...inputStyle,
                             borderColor: step2FieldErrors.workEmail
@@ -2803,7 +2803,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           value={contact.phone}
                           onChange={(e) => handleContactFieldChange('phone', e.target.value)}
                           onBlur={(e) => handleContactFieldBlur('phone', e.target.value)}
-                          placeholder="+1 (416) 555-0148"
+                          placeholder="e.g., +1 (555) 010-0100"
                           style={{
                             ...inputStyle,
                             borderColor: step2FieldErrors.phone

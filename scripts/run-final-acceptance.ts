@@ -306,13 +306,30 @@ async function run() {
         details: 'Step 3 accurately rendered SKUs, qty 50, 50+ formal quote posture, both vehicle groups with power/fitment status, contact details, and Edit Contact preservation.',
       };
 
+      // Check Step 2 contact placeholders are unmistakably example-only (not realistic prefilled names/companies)
+      await drawer.getByRole('button', { name: 'Edit Contact' }).click();
+      const contactPlaceholders = await page.evaluate(() => ({
+        fullName: (document.getElementById('contact-full-name') as HTMLInputElement)?.placeholder || '',
+        company: (document.getElementById('contact-company') as HTMLInputElement)?.placeholder || '',
+        email: (document.getElementById('contact-email') as HTMLInputElement)?.placeholder || '',
+        phone: (document.getElementById('contact-phone') as HTMLInputElement)?.placeholder || '',
+      }));
+      assert.match(contactPlaceholders.fullName, /^e\.g\.,/i);
+      assert.match(contactPlaceholders.company, /^e\.g\.,/i);
+      assert.match(contactPlaceholders.email, /@example\.com$/i);
+      assert.match(contactPlaceholders.phone, /^e\.g\.,/i);
+      assert.equal(/Jordan Alvarez|Northern Corridor|corridorlogistics/i.test(JSON.stringify(contactPlaceholders)), false);
+      await page.getByTestId('step2-continue-btn').click();
+      await page.getByTestId('drawer-step-3').waitFor({ state: 'visible' });
+
       // 11a. Submit against LIVE unconfigured server -> must fail truthfully with 503 & preserve quote data
       await page.getByTestId('submit-rfq-btn').click();
       const submitError = page.getByTestId('rfq-submit-error');
       await submitError.waitFor({ state: 'visible' });
       const errText = await submitError.innerText();
-      assert.match(errText, /server-side supplier routing is not configured/i);
+      assert.match(errText, /RFQ destination is pending supplier confirmation/i);
       assert.match(errText, /entered quote data has been preserved/i);
+      assert.equal(/server-side|endpoint|payload|RESEND|SMTP|UPSTASH|KV_REST/i.test(errText), false);
       assert.equal(await page.getByTestId('rfq-confirmation').count(), 0);
       assert.equal(await page.getByTestId('drawer-step-3').isVisible(), true);
     }
@@ -341,8 +358,8 @@ async function run() {
         assert.match(policiesText, /Demo policy placeholders — supplier configuration required/i);
         assert.match(policiesText, /Not pilot-ready — demo mode/i);
         assert.match(policiesText, /Required before pilot/i);
-        assert.equal(policiesText.includes('RFQ_RECIPIENT_'), false);
-        assert.equal(policiesText.includes('RESEND_API_KEY'), false);
+        assert.match(policiesText, /RFQ destination pending supplier confirmation/i);
+        assert.equal(/server-side|stays hidden from browser|RFQ_RECIPIENT_|RESEND_API_KEY|webhook|\/api\/rfq/i.test(policiesText), false);
       }
 
       results.supplierConfigStatus = {
