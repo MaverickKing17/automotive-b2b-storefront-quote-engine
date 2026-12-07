@@ -12,7 +12,7 @@ import {
   type StorefrontTheme,
 } from '../data/storefronts';
 import { useDialogAccessibility } from '../utils/useDialogAccessibility';
-import type { VehicleGroup } from '../types/quote';
+import type { CheckedVehicleSelection, VehicleGroup } from '../types/quote';
 
 interface ProductSpecsModalProps {
   storefrontId?: StorefrontId;
@@ -20,6 +20,7 @@ interface ProductSpecsModalProps {
   theme: StorefrontTheme;
   product: CatalogProduct | null;
   vehicleGroups?: VehicleGroup[];
+  checkedVehicle?: CheckedVehicleSelection | null;
   onClose: () => void;
   onAddToQuote: (sku: string) => void;
 }
@@ -30,6 +31,7 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
   theme,
   product,
   vehicleGroups = [],
+  checkedVehicle = null,
   onClose,
   onAddToQuote,
 }) => {
@@ -55,6 +57,26 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
     group: g,
     eval: evaluateStorefrontVehicleFitment(storefrontId, g, g.powerSource, product.sku),
   }));
+  const norm = (v: string) => v.trim().toLowerCase();
+  const unattachedChecked =
+    checkedVehicle &&
+    !vehicleGroups.some(
+      (g) =>
+        norm(g.year) === norm(checkedVehicle.year) &&
+        norm(g.make) === norm(checkedVehicle.make) &&
+        norm(g.model) === norm(checkedVehicle.model) &&
+        norm(g.vehicleClass) === norm(checkedVehicle.vehicleClass)
+    )
+      ? {
+          vehicle: checkedVehicle,
+          eval: evaluateStorefrontVehicleFitment(
+            storefrontId,
+            checkedVehicle,
+            checkedVehicle.powerSource,
+            product.sku
+          ),
+        }
+      : null;
 
   return (
     <div
@@ -173,12 +195,12 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
               style={{ backgroundColor: theme.bgSurface, borderColor: theme.border }}
               className="border p-3.5 text-xs space-y-2"
             >
-              {isDepotProduct && groupEvaluations.length === 0 ? (
+              {isDepotProduct && groupEvaluations.length === 0 && !unattachedChecked ? (
                 <div className="flex items-start gap-2" style={{ color: theme.badgeWarnText }}>
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>{meta.compatibilityProfile.scopeNote}</span>
                 </div>
-              ) : groupEvaluations.length === 0 ? (
+              ) : groupEvaluations.length === 0 && !unattachedChecked ? (
                 <div className="flex items-start gap-2" style={{ color: theme.badgeWarnText }}>
                   <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                   <span>
@@ -186,39 +208,75 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
                   </span>
                 </div>
               ) : (
-                groupEvaluations.map(({ group, eval: res }) => (
-                  <div
-                    key={group.id}
-                    className="flex flex-wrap items-center justify-between gap-2 border-b last:border-b-0 pb-2 last:pb-0"
-                    style={{ borderColor: theme.border }}
-                  >
-                    <span className="font-medium">
-                      {group.year} {group.make} {group.model} ({group.vehicleClass})
-                    </span>
-                    <span
-                      style={{
-                        color:
-                          res.status === 'verified'
-                            ? theme.badgeVerifiedText
-                            : res.status === 'not-compatible'
-                              ? theme.isLight
-                                ? '#B91C1C'
-                                : '#F87171'
-                              : theme.badgeWarnText,
-                      }}
-                      className="inline-flex items-center gap-1 font-mono-tech font-semibold"
+                <>
+                  {groupEvaluations.map(({ group, eval: res }) => (
+                    <div
+                      key={group.id}
+                      className="flex flex-wrap items-center justify-between gap-2 border-b last:border-b-0 pb-2 last:pb-0"
+                      style={{ borderColor: theme.border }}
                     >
-                      {res.status === 'verified' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : res.status === 'not-compatible' ? (
-                        <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                      ) : (
-                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                      )}
-                      <span>{res.headlineBadge}</span>
-                    </span>
-                  </div>
-                ))
+                      <span className="font-medium">
+                        {group.year} {group.make} {group.model} ({group.vehicleClass})
+                      </span>
+                      <span
+                        style={{
+                          color:
+                            res.status === 'verified'
+                              ? theme.badgeVerifiedText
+                              : res.status === 'not-compatible'
+                                ? theme.isLight
+                                  ? '#B91C1C'
+                                  : '#F87171'
+                                : theme.badgeWarnText,
+                        }}
+                        className="inline-flex items-center gap-1 font-mono-tech font-semibold"
+                      >
+                        {res.status === 'verified' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : res.status === 'not-compatible' ? (
+                          <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>{res.headlineBadge}</span>
+                      </span>
+                    </div>
+                  ))}
+                  {unattachedChecked && (
+                    <div
+                      className="flex flex-wrap items-center justify-between gap-2 border-b last:border-b-0 pb-2 last:pb-0"
+                      style={{ borderColor: theme.border }}
+                    >
+                      <span className="font-medium">
+                        {unattachedChecked.vehicle.year} {unattachedChecked.vehicle.make}{' '}
+                        {unattachedChecked.vehicle.model} ({unattachedChecked.vehicle.vehicleClass}) ·{' '}
+                        <span style={{ color: theme.textMuted }}>Checked in finder</span>
+                      </span>
+                      <span
+                        style={{
+                          color:
+                            unattachedChecked.eval.status === 'verified'
+                              ? theme.badgeVerifiedText
+                              : unattachedChecked.eval.status === 'not-compatible'
+                                ? theme.isLight
+                                  ? '#B91C1C'
+                                  : '#F87171'
+                                : theme.badgeWarnText,
+                        }}
+                        className="inline-flex items-center gap-1 font-mono-tech font-semibold"
+                      >
+                        {unattachedChecked.eval.status === 'verified' ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : unattachedChecked.eval.status === 'not-compatible' ? (
+                          <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        <span>{unattachedChecked.eval.headlineBadge}</span>
+                      </span>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>

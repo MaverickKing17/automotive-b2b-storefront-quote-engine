@@ -12,7 +12,12 @@ import {
   type StorefrontId,
   type StorefrontTheme,
 } from '../data/storefronts';
-import type { QuoteLineItem, VehicleGroup } from '../types/quote';
+import type {
+  CheckedVehicleSelection,
+  QuoteLineItem,
+  VehicleGroup,
+  VehicleSelection,
+} from '../types/quote';
 import { ProductSchematic } from './BlueprintArtwork';
 
 interface HardwareCatalogProps {
@@ -31,6 +36,7 @@ interface HardwareCatalogProps {
   onClearSearch: () => void;
   lineItems: QuoteLineItem[];
   vehicleGroups?: VehicleGroup[];
+  checkedVehicle?: CheckedVehicleSelection | null;
   onAddToQuote: (sku: string) => void;
   onViewSpecs: (product: CatalogProduct) => void;
 }
@@ -43,26 +49,65 @@ interface CardCompatibilityState {
   hasVerified: boolean;
 }
 
+function isSameVehicleSelection(a: VehicleSelection, b: VehicleSelection): boolean {
+  const norm = (v: string) => v.trim().toLowerCase();
+  return (
+    norm(a.year) === norm(b.year) &&
+    norm(a.make) === norm(b.make) &&
+    norm(a.model) === norm(b.model) &&
+    norm(a.vehicleClass) === norm(b.vehicleClass)
+  );
+}
+
 function getCardCompatibilityState(
   product: CatalogProduct,
   vehicleGroups: VehicleGroup[],
-  storefrontId: StorefrontId
+  storefrontId: StorefrontId,
+  checkedVehicle: CheckedVehicleSelection | null
 ): CardCompatibilityState {
   const meta = getNormalizedProductMetadata(product);
   const groupCount = vehicleGroups.length;
+  const unattachedChecked =
+    checkedVehicle && !vehicleGroups.some((g) => isSameVehicleSelection(g, checkedVehicle))
+      ? checkedVehicle
+      : null;
+  const checkedLabel = unattachedChecked
+    ? `${unattachedChecked.year} ${unattachedChecked.make} ${unattachedChecked.model}`
+    : '';
 
   if (meta.compatibilityProfile.deploymentEnvironment === 'stationary-depot') {
-    if (groupCount === 1) {
+    if (groupCount === 0 && unattachedChecked) {
+      return {
+        tone: 'not-compatible',
+        label: `Not compatible on-vehicle — ${checkedLabel} (checked — depot unit)`,
+        hasVerified: false,
+      };
+    }
+    if (groupCount === 1 && !unattachedChecked) {
       return {
         tone: 'not-compatible',
         label: 'Not compatible on-vehicle (1 attached group — depot unit)',
         hasVerified: false,
       };
     }
-    if (groupCount > 1) {
+    if (groupCount === 1 && unattachedChecked) {
+      return {
+        tone: 'not-compatible',
+        label: 'Not compatible on-vehicle (1 attached group + checked vehicle — depot unit)',
+        hasVerified: false,
+      };
+    }
+    if (groupCount > 1 && !unattachedChecked) {
       return {
         tone: 'not-compatible',
         label: `Not compatible on-vehicle (all ${groupCount} attached groups — depot unit)`,
+        hasVerified: false,
+      };
+    }
+    if (groupCount > 1 && unattachedChecked) {
+      return {
+        tone: 'not-compatible',
+        label: `Not compatible on-vehicle (${groupCount} attached groups + checked vehicle — depot unit)`,
         hasVerified: false,
       };
     }
@@ -73,7 +118,7 @@ function getCardCompatibilityState(
     };
   }
 
-  if (groupCount === 0) {
+  if (groupCount === 0 && !unattachedChecked) {
     return {
       tone: 'neutral',
       label: 'Select vehicle to check fitment',
@@ -81,55 +126,134 @@ function getCardCompatibilityState(
     };
   }
 
-  const evals = vehicleGroups.map((g) =>
-    evaluateStorefrontVehicleFitment(storefrontId, g, g.powerSource, product.sku)
-  );
-
-  if (groupCount === 1) {
-    const single = evals[0];
-    if (single.status === 'verified') {
+  if (groupCount === 0 && unattachedChecked) {
+    const checkedEval = evaluateStorefrontVehicleFitment(
+      storefrontId,
+      unattachedChecked,
+      unattachedChecked.powerSource,
+      product.sku
+    );
+    if (checkedEval.status === 'verified') {
       return {
         tone: 'verified',
-        label: 'Verified (1 attached group)',
+        label: `Verified — ${checkedLabel} (checked)`,
         hasVerified: true,
       };
     }
-    if (single.status === 'not-compatible') {
+    if (checkedEval.status === 'not-compatible') {
       return {
         tone: 'not-compatible',
-        label: 'Not compatible (1 attached group)',
+        label: `Not compatible — ${checkedLabel} (checked)`,
         hasVerified: false,
       };
     }
     return {
       tone: 'warning',
-      label: 'Requires confirmation (1 attached group)',
+      label: `Requires confirmation — ${checkedLabel} (checked)`,
       hasVerified: false,
     };
   }
 
-  const verifiedCount = evals.filter((e) => e.status === 'verified').length;
-  const confirmCount = evals.filter((e) => e.status === 'requires-verification').length;
-  const notCompatCount = evals.filter((e) => e.status === 'not-compatible').length;
+  const evals = vehicleGroups.map((g) =>
+    evaluateStorefrontVehicleFitment(storefrontId, g, g.powerSource, product.sku)
+  );
+  const checkedEval = unattachedChecked
+    ? evaluateStorefrontVehicleFitment(
+        storefrontId,
+        unattachedChecked,
+        unattachedChecked.powerSource,
+        product.sku
+      )
+    : null;
 
-  if (verifiedCount === groupCount) {
+  if (!checkedEval) {
+    if (groupCount === 1) {
+      const single = evals[0];
+      if (single.status === 'verified') {
+        return {
+          tone: 'verified',
+          label: 'Verified (1 attached group)',
+          hasVerified: true,
+        };
+      }
+      if (single.status === 'not-compatible') {
+        return {
+          tone: 'not-compatible',
+          label: 'Not compatible (1 attached group)',
+          hasVerified: false,
+        };
+      }
+      return {
+        tone: 'warning',
+        label: 'Requires confirmation (1 attached group)',
+        hasVerified: false,
+      };
+    }
+
+    const verifiedCount = evals.filter((e) => e.status === 'verified').length;
+    const confirmCount = evals.filter((e) => e.status === 'requires-verification').length;
+    const notCompatCount = evals.filter((e) => e.status === 'not-compatible').length;
+
+    if (verifiedCount === groupCount) {
+      return {
+        tone: 'verified',
+        label: `Verified (all ${groupCount} attached groups)`,
+        hasVerified: true,
+      };
+    }
+    if (notCompatCount === groupCount) {
+      return {
+        tone: 'not-compatible',
+        label: `Not compatible (all ${groupCount} attached groups)`,
+        hasVerified: false,
+      };
+    }
+    if (confirmCount === groupCount) {
+      return {
+        tone: 'warning',
+        label: `Requires confirmation (all ${groupCount} attached groups)`,
+        hasVerified: false,
+      };
+    }
+
+    const parts: string[] = [];
+    if (verifiedCount > 0) parts.push(`${verifiedCount} verified`);
+    if (confirmCount > 0) parts.push(`${confirmCount} requires confirmation`);
+    if (notCompatCount > 0) parts.push(`${notCompatCount} not compatible`);
+
+    return {
+      tone: 'mixed',
+      label: `Mixed attached-vehicle status (${parts.join(', ')})`,
+      hasVerified: verifiedCount > 0,
+    };
+  }
+
+  // Both attached groups (>=1) and a distinct unattached checked vehicle exist
+  const totalCount = groupCount + 1;
+  const allEvals = [...evals, checkedEval];
+  const verifiedCount = allEvals.filter((e) => e.status === 'verified').length;
+  const confirmCount = allEvals.filter((e) => e.status === 'requires-verification').length;
+  const notCompatCount = allEvals.filter((e) => e.status === 'not-compatible').length;
+  const groupNoun = groupCount === 1 ? '1 attached group' : `${groupCount} attached groups`;
+
+  if (verifiedCount === totalCount) {
     return {
       tone: 'verified',
-      label: `Verified (all ${groupCount} attached groups)`,
+      label: `Verified (${groupNoun} + checked vehicle)`,
       hasVerified: true,
     };
   }
-  if (notCompatCount === groupCount) {
+  if (notCompatCount === totalCount) {
     return {
       tone: 'not-compatible',
-      label: `Not compatible (all ${groupCount} attached groups)`,
+      label: `Not compatible (${groupNoun} + checked vehicle)`,
       hasVerified: false,
     };
   }
-  if (confirmCount === groupCount) {
+  if (confirmCount === totalCount) {
     return {
       tone: 'warning',
-      label: `Requires confirmation (all ${groupCount} attached groups)`,
+      label: `Requires confirmation (${groupNoun} + checked vehicle)`,
       hasVerified: false,
     };
   }
@@ -141,7 +265,7 @@ function getCardCompatibilityState(
 
   return {
     tone: 'mixed',
-    label: `Mixed attached-vehicle status (${parts.join(', ')})`,
+    label: `Mixed vehicle status (${parts.join(', ')} incl. checked)`,
     hasVerified: verifiedCount > 0,
   };
 }
@@ -213,6 +337,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
   onClearSearch,
   lineItems,
   vehicleGroups = [],
+  checkedVehicle = null,
   onAddToQuote,
   onViewSpecs,
 }) => {
@@ -402,7 +527,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
               const meta = getNormalizedProductMetadata(product);
               const typeClarification = isAstrateq ? getProductTypeClarification(product) : null;
               const compat = isAstrateq
-                ? getCardCompatibilityState(product, vehicleGroups, storefrontId)
+                ? getCardCompatibilityState(product, vehicleGroups, storefrontId, checkedVehicle)
                 : null;
 
               return (

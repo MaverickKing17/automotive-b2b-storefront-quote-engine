@@ -11,6 +11,7 @@ import {
   type StorefrontId,
 } from './data/storefronts';
 import type {
+  CheckedVehicleSelection,
   ContactDetails,
   DeploymentAnswers,
   PersistedQuoteState,
@@ -59,6 +60,7 @@ const createInitialQuoteState = (storefrontId: StorefrontId): PersistedQuoteStat
     idempotencyKey: generateDraftIdempotencyKey(storefrontId),
     lineItems: [],
     vehicleGroups: [],
+    checkedVehicle: null,
     installationRequested: false,
     deployment: {
       installationPreference:
@@ -181,10 +183,40 @@ function loadQuoteState(storefrontId: StorefrontId): PersistedQuoteState {
     const submittedMatchesStorefront =
       isValidSubmittedRecord(parsed.submittedRecord) &&
       parsed.submittedRecord.payload?.storefrontId === storefrontId;
+    const rawChecked = parsed.checkedVehicle;
+    let validatedCheckedVehicle: CheckedVehicleSelection | null = null;
+    if (
+      rawChecked &&
+      typeof rawChecked === 'object' &&
+      typeof rawChecked.year === 'string' &&
+      typeof rawChecked.make === 'string' &&
+      typeof rawChecked.model === 'string' &&
+      typeof rawChecked.vehicleClass === 'string' &&
+      cfg.fitmentOptions.years.includes(rawChecked.year) &&
+      cfg.fitmentOptions.makes.includes(rawChecked.make) &&
+      (cfg.fitmentOptions.modelsByMake[rawChecked.make] ?? cfg.fitmentOptions.allModelsFallback).includes(
+        rawChecked.model
+      ) &&
+      cfg.fitmentOptions.vehicleClasses.includes(rawChecked.vehicleClass)
+    ) {
+      validatedCheckedVehicle = {
+        year: rawChecked.year,
+        make: rawChecked.make,
+        model: rawChecked.model,
+        vehicleClass: rawChecked.vehicleClass,
+        powerSource:
+          typeof rawChecked.powerSource === 'string' &&
+          (rawChecked.powerSource === '' ||
+            cfg.deploymentOptions.powerSources.includes(rawChecked.powerSource))
+            ? rawChecked.powerSource
+            : undefined,
+      };
+    }
     return {
       idempotencyKey: persistedKey,
       lineItems: filteredLineItems,
       vehicleGroups: filteredVehicleGroups,
+      checkedVehicle: validatedCheckedVehicle,
       installationRequested: Boolean(parsed.installationRequested),
       deployment: mergedDeployment,
       contact: { ...defaults.contact, ...(parsed.contact ?? {}) },
@@ -228,6 +260,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSpecsProduct, setActiveSpecsProduct] = useState<CatalogProduct | null>(null);
   const [activePolicy, setActivePolicy] = useState<PolicyItem | null>(null);
+  const [fitmentResetNonce, setFitmentResetNonce] = useState(0);
 
   const activeStorefront = STOREFRONTS[storefrontId];
 
@@ -442,8 +475,16 @@ export default function App() {
     setQuoteState((prev) => ({ ...prev, submittedRecord: record }));
   };
 
+  const handleCheckedVehicleChange = (nextChecked: CheckedVehicleSelection | null) => {
+    setQuoteState((prev) => ({
+      ...prev,
+      checkedVehicle: nextChecked,
+    }));
+  };
+
   const handleResetQuote = () => {
     setQuoteState(createInitialQuoteState(storefrontId));
+    setFitmentResetNonce((n) => n + 1);
   };
 
   return (
@@ -490,6 +531,9 @@ export default function App() {
           onAddProduct={handleAddProduct}
           onSelectCategory={setSelectedCategory}
           attachedGroupCount={quoteState.vehicleGroups.length}
+          checkedVehicle={quoteState.checkedVehicle ?? null}
+          onCheckedVehicleChange={handleCheckedVehicleChange}
+          fitmentResetNonce={fitmentResetNonce}
         />
 
         <CategoryShowcase
@@ -517,6 +561,7 @@ export default function App() {
           onClearSearch={() => setSearchQuery('')}
           lineItems={quoteState.lineItems}
           vehicleGroups={quoteState.vehicleGroups}
+          checkedVehicle={quoteState.checkedVehicle ?? null}
           onAddToQuote={handleAddProduct}
           onViewSpecs={setActiveSpecsProduct}
         />
@@ -557,6 +602,7 @@ export default function App() {
             theme={activeStorefront.theme}
             product={activeSpecsProduct}
             vehicleGroups={quoteState.vehicleGroups}
+            checkedVehicle={quoteState.checkedVehicle ?? null}
             onClose={() => setActiveSpecsProduct(null)}
             onAddToQuote={handleAddProduct}
           />

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -24,7 +24,11 @@ import {
   parsePositiveWholeNumber,
   type ManualVehicleErrors,
 } from '../utils/rfqValidation';
-import type { FitmentEvaluation, VehicleSelection } from '../types/quote';
+import type {
+  CheckedVehicleSelection,
+  FitmentEvaluation,
+  VehicleSelection,
+} from '../types/quote';
 
 interface FitmentFinderProps {
   theme: StorefrontTheme;
@@ -35,6 +39,9 @@ interface FitmentFinderProps {
   onAddProduct: (sku: string) => void;
   onOpenDrawer?: () => void;
   attachedGroupCount: number;
+  checkedVehicle?: CheckedVehicleSelection | null;
+  onCheckedVehicleChange?: (checked: CheckedVehicleSelection | null) => void;
+  resetNonce?: number;
 }
 
 export const FitmentFinder: React.FC<FitmentFinderProps> = ({
@@ -46,23 +53,47 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
   onAddProduct,
   onOpenDrawer,
   attachedGroupCount,
+  checkedVehicle = null,
+  onCheckedVehicleChange,
+  resetNonce = 0,
 }) => {
-  const [year, setYear] = useState('');
-  const [make, setMake] = useState('');
-  const [model, setModel] = useState('');
-  const [vehicleClass, setVehicleClass] = useState('');
+  const [year, setYear] = useState(checkedVehicle?.year ?? '');
+  const [make, setMake] = useState(checkedVehicle?.make ?? '');
+  const [model, setModel] = useState(checkedVehicle?.model ?? '');
+  const [vehicleClass, setVehicleClass] = useState(checkedVehicle?.vehicleClass ?? '');
   const [qtyDraft, setQtyDraft] = useState('1');
   const [fieldErrors, setFieldErrors] = useState<Omit<ManualVehicleErrors, 'qty'>>({});
   const [qtyError, setQtyError] = useState<string | null>(null);
-  const [result, setResult] = useState<FitmentEvaluation | null>(null);
+  const [result, setResult] = useState<FitmentEvaluation | null>(() =>
+    checkedVehicle
+      ? evaluateStorefrontVehicleFitment(storefrontId, checkedVehicle, checkedVehicle.powerSource)
+      : null
+  );
   const [attachedNotice, setAttachedNotice] = useState<string | null>(null);
   const [harnessAddedNotice, setHarnessAddedNotice] = useState(false);
 
+  const prevResetNonceRef = useRef<number>(resetNonce);
   const yearRef = useRef<HTMLSelectElement | null>(null);
   const makeRef = useRef<HTMLSelectElement | null>(null);
   const modelRef = useRef<HTMLSelectElement | null>(null);
   const classRef = useRef<HTMLSelectElement | null>(null);
   const qtyRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (prevResetNonceRef.current !== resetNonce) {
+      prevResetNonceRef.current = resetNonce;
+      setYear('');
+      setMake('');
+      setModel('');
+      setVehicleClass('');
+      setQtyDraft('1');
+      setFieldErrors({});
+      setQtyError(null);
+      setResult(null);
+      setAttachedNotice(null);
+      setHarnessAddedNotice(false);
+    }
+  }, [resetNonce]);
 
   const storefront = STOREFRONTS[storefrontId] ?? STOREFRONTS.astrateq;
   const availableModels = make
@@ -70,6 +101,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
     : storefront.fitmentOptions.allModelsFallback;
 
   const allFourChosen = Boolean(year && make && model && vehicleClass);
+  const hasAnySelection = Boolean(year || make || model || vehicleClass || result);
   const isHorizontal = layout === 'horizontal-bar';
 
   const handleYearChange = (nextYear: string) => {
@@ -80,6 +112,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
     setResult(null);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
+    onCheckedVehicleChange?.(null);
   };
 
   const handleMakeChange = (nextMake: string) => {
@@ -91,6 +124,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
     setResult(null);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
+    onCheckedVehicleChange?.(null);
   };
 
   const handleModelChange = (nextModel: string) => {
@@ -101,6 +135,7 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
     setResult(null);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
+    onCheckedVehicleChange?.(null);
   };
 
   const handleClassChange = (nextClass: string) => {
@@ -111,6 +146,21 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
     setResult(null);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
+    onCheckedVehicleChange?.(null);
+  };
+
+  const handleClear = () => {
+    setYear('');
+    setMake('');
+    setModel('');
+    setVehicleClass('');
+    setQtyDraft('1');
+    setFieldErrors({});
+    setQtyError(null);
+    setResult(null);
+    setAttachedNotice(null);
+    setHarnessAddedNotice(false);
+    onCheckedVehicleChange?.(null);
   };
 
   const validateVehicleDropdowns = (): boolean => {
@@ -144,15 +194,17 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
   const handleCheckCompatibility = (e: React.FormEvent) => {
     e.preventDefault();
     if (!validateVehicleDropdowns()) return;
-    const evaluation = evaluateStorefrontVehicleFitment(storefrontId, {
+    const selectedVehicle: VehicleSelection = {
       year,
       make,
       model,
       vehicleClass,
-    });
+    };
+    const evaluation = evaluateStorefrontVehicleFitment(storefrontId, selectedVehicle);
     setResult(evaluation);
     setAttachedNotice(null);
     setHarnessAddedNotice(false);
+    onCheckedVehicleChange?.(selectedVehicle);
   };
 
   const handleAttach = () => {
@@ -257,11 +309,27 @@ export const FitmentFinder: React.FC<FitmentFinderProps> = ({
               Vehicle Fitment Finder
             </h2>
           </div>
-          {isHorizontal && (
-            <span style={{ color: theme.textMuted }} className="text-[11px] font-mono-tech">
-              {storefront.demoNote}
-            </span>
-          )}
+          {hasAnySelection || isHorizontal ? (
+            <div className="flex items-center gap-3">
+              {isHorizontal && (
+                <span style={{ color: theme.textMuted }} className="text-[11px] font-mono-tech">
+                  {storefront.demoNote}
+                </span>
+              )}
+              {hasAnySelection && (
+                <button
+                  type="button"
+                  data-testid="fitment-clear-btn"
+                  aria-label="Clear selected vehicle"
+                  onClick={handleClear}
+                  style={{ color: isHorizontal ? theme.textPrimary : '#CBD5E1' }}
+                  className="inline-flex items-center px-2 py-1 min-h-[36px] text-xs font-medium underline underline-offset-4 hover:opacity-80 cursor-pointer"
+                >
+                  Clear
+                </button>
+              )}
+            </div>
+          ) : null}
         </div>
 
         {/* Form */}

@@ -17,6 +17,10 @@ export interface VehicleSelection {
   vehicleClass: string;
 }
 
+export interface CheckedVehicleSelection extends VehicleSelection {
+  powerSource?: PowerSourceOption;
+}
+
 export interface FitmentEvaluation {
   status: FitmentStatus;
   headlineBadge: string;
@@ -114,6 +118,7 @@ export interface PersistedQuoteState {
   idempotencyKey: string;
   lineItems: QuoteLineItem[];
   vehicleGroups: VehicleGroup[];
+  checkedVehicle?: CheckedVehicleSelection | null;
   installationRequested: boolean;
   deployment: DeploymentAnswers;
   contact: ContactDetails;

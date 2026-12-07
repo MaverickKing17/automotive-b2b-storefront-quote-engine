@@ -2,7 +2,11 @@ import React, { useState } from 'react';
 import { ArrowRight, CheckCircle2, MapPin, Plus, Zap } from 'lucide-react';
 import { formatCad, getTier1Price } from '../data/clientConfig';
 import { getProductBySkuForStorefront, type StorefrontConfig } from '../data/storefronts';
-import type { DeploymentAnswers, VehicleSelection } from '../types/quote';
+import type {
+  CheckedVehicleSelection,
+  DeploymentAnswers,
+  VehicleSelection,
+} from '../types/quote';
 import { scrollElementIntoView } from '../utils/scrollUtils';
 import { FitmentFinder } from './FitmentFinder';
 import { NeedAdviceCard, TrustPillarsStrip } from './CategoryShowcase';
@@ -17,6 +21,9 @@ interface HeroSectionProps {
   onAddProduct: (sku: string) => void;
   onSelectCategory: (category: string) => void;
   attachedGroupCount: number;
+  checkedVehicle?: CheckedVehicleSelection | null;
+  onCheckedVehicleChange?: (checked: CheckedVehicleSelection | null) => void;
+  fitmentResetNonce?: number;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
@@ -29,6 +36,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   onAddProduct,
   onSelectCategory,
   attachedGroupCount,
+  checkedVehicle = null,
+  onCheckedVehicleChange,
+  fitmentResetNonce = 0,
 }) => {
   const { theme } = storefront;
 
@@ -182,6 +192,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     onAddProduct={onAddProduct}
                     onOpenDrawer={onOpenDrawer}
                     attachedGroupCount={attachedGroupCount}
+                    checkedVehicle={checkedVehicle}
+                    onCheckedVehicleChange={onCheckedVehicleChange}
+                    resetNonce={fitmentResetNonce}
                   />
                 </div>
               </div>
@@ -621,6 +634,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               onAttachVehicle={onAttachVehicle}
               onAddProduct={onAddProduct}
               attachedGroupCount={attachedGroupCount}
+              checkedVehicle={checkedVehicle}
+              onCheckedVehicleChange={onCheckedVehicleChange}
+              resetNonce={fitmentResetNonce}
             />
           </div>
         </div>
@@ -920,6 +936,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               onAttachVehicle={onAttachVehicle}
               onAddProduct={onAddProduct}
               attachedGroupCount={attachedGroupCount}
+              checkedVehicle={checkedVehicle}
+              onCheckedVehicleChange={onCheckedVehicleChange}
+              resetNonce={fitmentResetNonce}
             />
           </div>
         </div>
@@ -1112,6 +1131,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
               onAttachVehicle={onAttachVehicle}
               onAddProduct={onAddProduct}
               attachedGroupCount={attachedGroupCount}
+              checkedVehicle={checkedVehicle}
+              onCheckedVehicleChange={onCheckedVehicleChange}
+              resetNonce={fitmentResetNonce}
             />
           </div>
         </div>
