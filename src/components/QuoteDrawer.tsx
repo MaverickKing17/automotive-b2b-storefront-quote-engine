@@ -233,6 +233,12 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   onResetQuote,
   onOpenPolicy,
 }) => {
+  const drawerSupplierReadiness = checkSupplierConfigurationCompleteness(
+    storefront.supplierConfig
+  );
+  const upfitHubConfigPending = drawerSupplierReadiness.missingFields.some(
+    (f) => f.key === 'supplierAddressOrHub'
+  );
   const [showManualVehicleForm, setShowManualVehicleForm] = useState(false);
   const [manualYear, setManualYear] = useState('');
   const [manualMake, setManualMake] = useState('');
@@ -2570,10 +2576,15 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                             style={{ color: theme.textSecondary }}
                             className="block text-[11px] font-mono-tech uppercase mb-1"
                           >
-                            Upfitting hub location
+                            {upfitHubConfigPending
+                              ? 'Upfitting hub (sample scenario)'
+                              : 'Upfitting hub location'}
                           </label>
                           <select
                             id="deploy-upfit-location"
+                            aria-describedby={
+                              upfitHubConfigPending ? 'deploy-upfit-location-note' : undefined
+                            }
                             value={deployment.upfitLocation || storefront.upfitLocations[0]}
                             onChange={(e) => onUpdateDeployment({ upfitLocation: e.target.value })}
                             style={inputStyle}
@@ -2585,6 +2596,16 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               </option>
                             ))}
                           </select>
+                          {upfitHubConfigPending && (
+                            <p
+                              id="deploy-upfit-location-note"
+                              data-testid="drawer-upfit-hub-sample-label"
+                              style={{ color: theme.badgeWarnText }}
+                              className="text-[11px] font-mono-tech mt-1 leading-snug"
+                            >
+                              Sample scenario options only — supplier hub configuration pending.
+                            </p>
+                          )}
                         </div>
 
                         {storefront.upfitWorkflowOptions && (
@@ -3185,9 +3206,14 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                       {storefront.id === 'truenorth' && (
                         <>
                           <div>
-                            <div style={{ color: theme.textMuted }}>Upfitting hub</div>
+                            <div style={{ color: theme.textMuted }}>
+                              {upfitHubConfigPending
+                                ? 'Upfitting hub (sample scenario)'
+                                : 'Upfitting hub'}
+                            </div>
                             <div className="mt-0.5">
                               {deployment.upfitLocation || storefront.upfitLocations?.[0]}
+                              {upfitHubConfigPending ? ' (supplier hub pending)' : ''}
                             </div>
                           </div>
                           <div>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ArrowRight, CheckCircle2, MapPin, Plus, Zap } from 'lucide-react';
 import { formatCad, getTier1Price } from '../data/clientConfig';
 import { getProductBySkuForStorefront, type StorefrontConfig } from '../data/storefronts';
+import { checkSupplierConfigurationCompleteness } from '../data/supplierConfig';
 import type {
   CheckedVehicleSelection,
   DeploymentAnswers,
@@ -41,6 +42,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   fitmentResetNonce = 0,
 }) => {
   const { theme } = storefront;
+  const supplierReadiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
+  const upfitHubConfigPending = supplierReadiness.missingFields.some(
+    (f) => f.key === 'supplierAddressOrHub'
+  );
 
   // VoltDepot EV Charging Site Finder local state
   const [evFleetSize, setEvFleetSize] = useState(
@@ -970,7 +975,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <span>Upfitting Hub, Vehicle Use &amp; Required Equipment</span>
                   </h2>
                   <p style={{ color: theme.textSecondary }} className="text-xs mt-0.5">
-                    Select a Canadian upfitting bay, specify trade use, equipment scope, and installation requirement.
+                    {upfitHubConfigPending
+                      ? 'Preview sample scenario hub options (supplier hub configuration pending), specify trade use, equipment scope, and installation posture.'
+                      : 'Select a supplier-configured upfitting hub, specify trade use, equipment scope, and installation requirement.'}
                   </p>
                 </div>
 
@@ -980,7 +987,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     onSetStep(1);
                     onOpenDrawer();
                   }}
-                  style={{ backgroundColor: theme.ctaBg, color: theme.ctaText }}
+                  style={{ color: theme.ctaText, backgroundColor: theme.ctaBg }}
                   className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 min-h-[36px] text-xs font-semibold hover:opacity-90 cursor-pointer whitespace-nowrap"
                 >
                   <span>Continue Upfit RFQ</span>
@@ -988,34 +995,67 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 </button>
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                {storefront.upfitLocations?.map((loc) => {
-                  const selected = deployment.upfitLocation === loc;
-                  return (
-                    <button
-                      key={loc}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => handleSelectUpfitLocation(loc)}
-                      style={
-                        selected
-                          ? {
-                              backgroundColor: `${theme.accentPrimary}22`,
-                              borderColor: theme.accentPrimary,
-                              color: theme.accentPrimary,
-                            }
-                          : {
-                              backgroundColor: theme.bgInput,
-                              borderColor: theme.border,
-                              color: theme.textSecondary,
-                            }
-                      }
-                      className="rounded-full border px-3.5 py-2 min-h-[36px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span
+                    style={{ color: theme.textSecondary }}
+                    className="text-[11px] font-mono-tech uppercase tracking-wider"
+                  >
+                    {upfitHubConfigPending
+                      ? 'Sample Scenario Hub Options — Supplier Hub Pending'
+                      : 'Supplier-Configured Upfitting Hubs'}
+                  </span>
+                  {upfitHubConfigPending && (
+                    <span
+                      data-testid="truenorth-hub-sample-label"
+                      style={{
+                        backgroundColor: theme.badgeWarnBg,
+                        borderColor: theme.badgeWarnBorder,
+                        color: theme.badgeWarnText,
+                      }}
+                      className="rounded-xs border px-2 py-0.5 text-[11px] font-mono-tech"
                     >
-                      {loc}
-                    </button>
-                  );
-                })}
+                      Sample scenario data only — not active operational locations (not pilot-ready)
+                    </span>
+                  )}
+                </div>
+                <div
+                  role="group"
+                  aria-label={
+                    upfitHubConfigPending
+                      ? 'Sample scenario upfitting hub options (supplier hub pending)'
+                      : 'Upfitting hub options'
+                  }
+                  className="flex flex-wrap gap-2"
+                >
+                  {storefront.upfitLocations?.map((loc) => {
+                    const selected = deployment.upfitLocation === loc;
+                    return (
+                      <button
+                        key={loc}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => handleSelectUpfitLocation(loc)}
+                        style={
+                          selected
+                            ? {
+                                backgroundColor: `${theme.accentPrimary}22`,
+                                borderColor: theme.accentPrimary,
+                                color: theme.accentPrimary,
+                              }
+                            : {
+                                backgroundColor: theme.bgInput,
+                                borderColor: theme.border,
+                                color: theme.textSecondary,
+                              }
+                        }
+                        className="rounded-full border px-3.5 py-2 min-h-[36px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        {loc}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               {storefront.upfitWorkflowOptions && (
@@ -1112,11 +1152,16 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
               {deployment.upfitLocation && (
                 <div
+                  data-testid="truenorth-selected-hub-status"
                   style={{ color: theme.accentPrimary }}
                   className="text-xs font-mono-tech flex items-center gap-1.5"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Selected Upfit Hub for RFQ: {deployment.upfitLocation}</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {upfitHubConfigPending
+                      ? `Selected sample scenario hub for RFQ: ${deployment.upfitLocation} (supplier hub pending)`
+                      : `Selected Upfit Hub for RFQ: ${deployment.upfitLocation}`}
+                  </span>
                 </div>
               )}
             </div>

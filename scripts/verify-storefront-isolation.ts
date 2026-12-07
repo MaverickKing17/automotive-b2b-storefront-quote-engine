@@ -13,6 +13,10 @@ import { answerSpecAssistQuestion } from '../src/utils/specAssistEngine';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { HeroSection } from '../src/components/HeroSection';
+import { QuoteDrawer } from '../src/components/QuoteDrawer';
 
 const require = createRequire('/usr/local/share/bun-global/node_modules/playwright/package.json');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -214,6 +218,79 @@ async function verifyBackendAndDomainIsolation() {
   }
   const badHealth = await fetch(`${BASE_URL}api/health?storefront=unknown`);
   assert.equal(badHealth.status, 400);
+
+  // 6. Verify TrueNorth sample-hub label turns off automatically when supplierAddressOrHub is configured
+  const configuredTrueNorthStorefront = {
+    ...STOREFRONTS.truenorth,
+    supplierConfig: {
+      ...STOREFRONTS.truenorth.supplierConfig,
+      supplierAddressOrHub: 'Concord Commercial Upfit Hub, ON',
+    },
+  };
+  const configuredHeroMarkup = renderToStaticMarkup(
+    React.createElement(HeroSection, {
+      storefront: configuredTrueNorthStorefront,
+      deployment: {
+        installationPreference: configuredTrueNorthStorefront.deploymentOptions.installationPreferences[0],
+        fleetSize: configuredTrueNorthStorefront.deploymentOptions.fleetSizes[0],
+        rolloutTimeline: configuredTrueNorthStorefront.deploymentOptions.rolloutTimelines[0],
+        upfitLocation: configuredTrueNorthStorefront.upfitLocations?.[0],
+      },
+      onUpdateDeployment: () => {},
+      onOpenDrawer: () => {},
+      onSetStep: () => {},
+      onAttachVehicle: () => {},
+      onAddProduct: () => {},
+      onSelectCategory: () => {},
+      attachedGroupCount: 0,
+    })
+  );
+  assert.equal(configuredHeroMarkup.includes('truenorth-hub-sample-label'), false);
+  assert.match(configuredHeroMarkup, /Supplier-Configured Upfitting Hubs/);
+  assert.match(configuredHeroMarkup, /Selected Upfit Hub for RFQ:/);
+
+  const configuredDrawerMarkup = renderToStaticMarkup(
+    React.createElement(QuoteDrawer, {
+      storefront: configuredTrueNorthStorefront,
+      isOpen: true,
+      onClose: () => {},
+      quoteState: {
+        idempotencyKey: 'tn-hub-configured-check-01',
+        lineItems: [{ sku: 'TNU-105', quantity: 2 }],
+        vehicleGroups: [],
+        installationRequested: false,
+        deployment: {
+          installationPreference: configuredTrueNorthStorefront.deploymentOptions.installationPreferences[0],
+          fleetSize: configuredTrueNorthStorefront.deploymentOptions.fleetSizes[0],
+          rolloutTimeline: configuredTrueNorthStorefront.deploymentOptions.rolloutTimelines[0],
+          upfitLocation: configuredTrueNorthStorefront.upfitLocations?.[0],
+        },
+        contact: {
+          fullName: '',
+          companyName: '',
+          workEmail: '',
+          phone: '',
+        },
+        currentStep: 1,
+        submittedRecord: null,
+      },
+      onUpdateQuantity: () => {},
+      onRemoveLineItem: () => {},
+      onAddProduct: () => {},
+      onToggleInstallation: () => {},
+      onAddVehicleGroup: () => {},
+      onUpdateVehicleGroup: () => {},
+      onRemoveVehicleGroup: () => {},
+      onUpdateDeployment: () => {},
+      onUpdateContact: () => {},
+      onSetStep: () => {},
+      onSetSubmittedRecord: () => {},
+      onResetQuote: () => {},
+      onOpenPolicy: () => {},
+    })
+  );
+  assert.equal(configuredDrawerMarkup.includes('drawer-upfit-hub-sample-label'), false);
+  assert.match(configuredDrawerMarkup, /Upfitting hub location/);
 }
 
 async function verifyBrowserIsolation() {
@@ -296,6 +373,26 @@ async function verifyBrowserIsolation() {
     await page.waitForSelector('[data-testid="product-card-TNU-105"]');
     assert.equal(await page.locator('[data-testid="product-card-VDS-110"]').count(), 0);
     assert.match(await page.title(), /TrueNorth Upfitting/);
+
+    // Verify TrueNorth hub selector clearly labels options as sample scenario data while supplier hub config is pending
+    const tnSampleLabel = await page.getByTestId('truenorth-hub-sample-label').innerText();
+    assert.match(tnSampleLabel, /Sample scenario data only/i);
+    assert.match(tnSampleLabel, /not pilot-ready/i);
+    const tnSelectedStatus = await page.getByTestId('truenorth-selected-hub-status').innerText();
+    assert.match(tnSelectedStatus, /Selected sample scenario hub for RFQ:/i);
+    assert.match(tnSelectedStatus, /supplier hub pending/i);
+    const tnPoliciesText = await page.locator('#policies').innerText();
+    assert.match(tnPoliciesText, /Pending supplier address \/ distribution hub configuration/i);
+    assert.match(tnPoliciesText, /Not pilot-ready — demo mode/i);
+
+    // Also verify TrueNorth QuoteDrawer Step 1 & Step 3 label the hub selector as sample scenario
+    await page.getByTestId('add-to-quote-TNU-105').click();
+    await page.waitForSelector('[data-testid="quote-drawer"]');
+    assert.match(
+      await page.getByTestId('drawer-upfit-hub-sample-label').innerText(),
+      /Sample scenario options only — supplier hub configuration pending/i
+    );
+    await page.getByLabel('Close quote drawer').click();
 
     // Switch back to Astrateq and verify Astrateq's quote state stayed isolated (still has AST-208 qty 2 & Rivian group, NO NLT-415)
     await page.locator('[data-testid="switch-store-astrateq"]').click();
