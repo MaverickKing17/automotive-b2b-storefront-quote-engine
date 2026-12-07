@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   getTierForQuantity,
   type CatalogProduct,
@@ -261,8 +261,40 @@ export default function App() {
   const [activeSpecsProduct, setActiveSpecsProduct] = useState<CatalogProduct | null>(null);
   const [activePolicy, setActivePolicy] = useState<PolicyItem | null>(null);
   const [fitmentResetNonce, setFitmentResetNonce] = useState(0);
+  const [lineQtyDraftsByStore, setLineQtyDraftsByStore] = useState<
+    Record<StorefrontId, Record<string, string>>
+  >({
+    astrateq: {},
+    northlink: {},
+    voltdepot: {},
+    truenorth: {},
+  });
+  const [lineQtyErrorsByStore, setLineQtyErrorsByStore] = useState<
+    Record<StorefrontId, Record<string, string>>
+  >({
+    astrateq: {},
+    northlink: {},
+    voltdepot: {},
+    truenorth: {},
+  });
 
   const activeStorefront = STOREFRONTS[storefrontId];
+
+  const handleSetLineQtyDrafts: Dispatch<SetStateAction<Record<string, string>>> = (updater) => {
+    setLineQtyDraftsByStore((prev) => {
+      const current = prev[storefrontId];
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return { ...prev, [storefrontId]: next };
+    });
+  };
+
+  const handleSetLineQtyErrors: Dispatch<SetStateAction<Record<string, string>>> = (updater) => {
+    setLineQtyErrorsByStore((prev) => {
+      const current = prev[storefrontId];
+      const next = typeof updater === 'function' ? updater(current) : updater;
+      return { ...prev, [storefrontId]: next };
+    });
+  };
 
   useEffect(() => {
     document.title = `${activeStorefront.brandName} — ${activeStorefront.roleTitle}`;
@@ -331,6 +363,20 @@ export default function App() {
         lineItems: [...prev.lineItems, { sku, quantity: 1 }],
       };
     });
+    if (!quoteState.lineItems.some((item) => item.sku === sku)) {
+      handleSetLineQtyDrafts((prev) => {
+        if (!(sku in prev)) return prev;
+        const next = { ...prev };
+        delete next[sku];
+        return next;
+      });
+      handleSetLineQtyErrors((prev) => {
+        if (!(sku in prev)) return prev;
+        const next = { ...prev };
+        delete next[sku];
+        return next;
+      });
+    }
 
     setDrawerOpen(true);
   };
@@ -376,6 +422,18 @@ export default function App() {
         submittedRecord: null,
         lineItems: prev.lineItems.filter((item) => item.sku !== sku),
       };
+    });
+    handleSetLineQtyDrafts((prev) => {
+      if (!(sku in prev)) return prev;
+      const next = { ...prev };
+      delete next[sku];
+      return next;
+    });
+    handleSetLineQtyErrors((prev) => {
+      if (!(sku in prev)) return prev;
+      const next = { ...prev };
+      delete next[sku];
+      return next;
     });
   };
 
@@ -481,6 +539,8 @@ export default function App() {
       ...fresh,
       submittedRecord: record,
     });
+    setLineQtyDraftsByStore((prev) => ({ ...prev, [storefrontId]: {} }));
+    setLineQtyErrorsByStore((prev) => ({ ...prev, [storefrontId]: {} }));
     setFitmentResetNonce((n) => n + 1);
   };
 
@@ -493,6 +553,8 @@ export default function App() {
 
   const handleResetQuote = () => {
     setQuoteState(createInitialQuoteState(storefrontId));
+    setLineQtyDraftsByStore((prev) => ({ ...prev, [storefrontId]: {} }));
+    setLineQtyErrorsByStore((prev) => ({ ...prev, [storefrontId]: {} }));
     setFitmentResetNonce((n) => n + 1);
   };
 
@@ -569,6 +631,8 @@ export default function App() {
           searchQuery={searchQuery}
           onClearSearch={() => setSearchQuery('')}
           lineItems={quoteState.lineItems}
+          lineQtyDrafts={lineQtyDraftsByStore[storefrontId]}
+          lineQtyErrors={lineQtyErrorsByStore[storefrontId]}
           vehicleGroups={quoteState.vehicleGroups}
           checkedVehicle={quoteState.checkedVehicle ?? null}
           onAddToQuote={handleAddProduct}
@@ -646,6 +710,10 @@ export default function App() {
             onSetSubmittedRecord={handleSetSubmittedRecord}
             onResetQuote={handleResetQuote}
             onOpenPolicy={setActivePolicy}
+            lineQtyDrafts={lineQtyDraftsByStore[storefrontId]}
+            onLineQtyDraftsChange={handleSetLineQtyDrafts}
+            lineQtyErrors={lineQtyErrorsByStore[storefrontId]}
+            onLineQtyErrorsChange={handleSetLineQtyErrors}
           />
         )}
       </Suspense>

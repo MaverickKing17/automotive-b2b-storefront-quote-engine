@@ -18,6 +18,7 @@ import type {
   VehicleGroup,
   VehicleSelection,
 } from '../types/quote';
+import { parsePositiveWholeNumber } from '../utils/rfqValidation';
 import { ProductSchematic } from './BlueprintArtwork';
 
 interface HardwareCatalogProps {
@@ -35,6 +36,8 @@ interface HardwareCatalogProps {
   searchQuery: string;
   onClearSearch: () => void;
   lineItems: QuoteLineItem[];
+  lineQtyDrafts?: Record<string, string>;
+  lineQtyErrors?: Record<string, string>;
   vehicleGroups?: VehicleGroup[];
   checkedVehicle?: CheckedVehicleSelection | null;
   onAddToQuote: (sku: string) => void;
@@ -336,6 +339,8 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
   searchQuery,
   onClearSearch,
   lineItems,
+  lineQtyDrafts = {},
+  lineQtyErrors = {},
   vehicleGroups = [],
   checkedVehicle = null,
   onAddToQuote,
@@ -370,8 +375,19 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
     return haystack.includes(normalizedQuery);
   });
 
-  const getQtyInQuote = (sku: string) =>
-    lineItems.find((item) => item.sku === sku)?.quantity ?? 0;
+  const getLineQuoteState = (sku: string) => {
+    const lineItem = lineItems.find((item) => item.sku === sku);
+    const qtyInQuote = lineItem?.quantity ?? 0;
+    const draftQtyRaw = lineQtyDrafts[sku];
+    const draftQtyCheck =
+      draftQtyRaw !== undefined
+        ? parsePositiveWholeNumber(draftQtyRaw, 'hardware')
+        : null;
+    const isInvalidQty =
+      Boolean(lineItem) &&
+      (Boolean(lineQtyErrors[sku]) || (draftQtyCheck !== null && !draftQtyCheck.valid));
+    return { lineItem, qtyInQuote, isInvalidQty };
+  };
 
   return (
     <section
@@ -523,7 +539,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {filteredProducts.map((product) => {
               const tier1Price = getTier1Price(product);
-              const qtyInQuote = getQtyInQuote(product.sku);
+              const { lineItem, qtyInQuote, isInvalidQty } = getLineQuoteState(product.sku);
               const meta = getNormalizedProductMetadata(product);
               const typeClarification = isAstrateq ? getProductTypeClarification(product) : null;
               const compat = isAstrateq
@@ -703,12 +719,21 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                         >
                           From {formatCad(tier1Price, activeCurrency)} / {product.unitLabel}
                         </div>
-                        {qtyInQuote > 0 && (
+                        {lineItem && (
                           <span
-                            style={{ color: theme.isLight ? theme.accentPrimary : theme.accentInfo }}
-                            className="text-xs font-mono-tech font-semibold"
+                            data-testid={`card-quote-qty-${product.sku}`}
+                            style={{
+                              color: isInvalidQty
+                                ? theme.badgeWarnText
+                                : theme.isLight
+                                  ? theme.accentPrimary
+                                  : theme.accentInfo,
+                            }}
+                            className="text-xs font-mono-tech font-semibold break-words"
                           >
-                            In quote: {qtyInQuote}
+                            {isInvalidQty
+                              ? 'In quote: Invalid quantity (pending)'
+                              : `In quote: ${qtyInQuote}`}
                           </span>
                         )}
                       </div>

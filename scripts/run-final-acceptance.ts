@@ -210,7 +210,7 @@ async function run() {
       await page.getByTestId('qty-input-AST-104').blur();
       assert.match(await page.getByTestId('drawer-line-AST-104').innerText(), /10–49|\$319|3,190/);
 
-      // Invalid qty check in Step 1 -> blocks advance, preserves input & shows invalid/pending line total
+      // Invalid qty check in Step 1 -> blocks advance, preserves input, shows invalid/pending line total & syncs product-card badge
       await page.getByTestId('qty-input-AST-104').fill('0');
       const zeroLineTotalText = await page.getByTestId('line-total-AST-104').innerText();
       assert.match(zeroLineTotalText, /invalid quantity|total pending/i);
@@ -218,15 +218,41 @@ async function run() {
       const zeroLineCardText = await page.getByTestId('drawer-line-AST-104').innerText();
       assert.match(zeroLineCardText, /Quantity pending/i);
       assert.doesNotMatch(zeroLineCardText, /10–49 Units|\$319|\$3,190/);
+      const ast104CardQtyDuringZero = await page.getByTestId('card-quote-qty-AST-104').innerText();
+      assert.match(ast104CardQtyDuringZero, /Invalid quantity|pending/i);
+      assert.doesNotMatch(ast104CardQtyDuringZero, /In quote:\s*10/i);
+
       await page.getByTestId('step1-continue-btn').click();
       assert.equal(await page.getByTestId('drawer-step-1').isVisible(), true);
       assert.equal(await page.getByTestId('qty-input-AST-104').getAttribute('aria-invalid'), 'true');
 
-      // Correcting qty restores current line total calculation, then formal quote at 50
+      // Correcting qty restores current line total calculation and card badge, then formal quote at 50
       await page.getByTestId('qty-input-AST-104').fill('2');
       assert.match(await page.getByTestId('line-total-AST-104').innerText(), /\$698/);
+      assert.equal((await page.getByTestId('card-quote-qty-AST-104').innerText()).trim(), 'In quote: 2');
       await page.getByTestId('qty-input-AST-104').fill('50');
       await page.getByTestId('qty-input-AST-104').blur();
+      assert.match(await page.getByTestId('drawer-line-AST-104').innerText(), /50\+|formal fleet quote/i);
+      assert.equal((await page.getByTestId('card-quote-qty-AST-104').innerText()).trim(), 'In quote: 50');
+
+      // Reproduce exact 50 -> 0 -> close/reopen -> negative -> restore 50 sync check on AST-104
+      await page.getByTestId('qty-input-AST-104').fill('0');
+      assert.match(await page.getByTestId('card-quote-qty-AST-104').innerText(), /Invalid quantity|pending/i);
+      assert.doesNotMatch(await page.getByTestId('card-quote-qty-AST-104').innerText(), /In quote:\s*50/i);
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'hidden' });
+      assert.match(await page.getByTestId('card-quote-qty-AST-104').innerText(), /Invalid quantity|pending/i);
+      assert.doesNotMatch(await page.getByTestId('card-quote-qty-AST-104').innerText(), /In quote:\s*50/i);
+      await page.getByTestId('header-quote-list-btn').click();
+      await drawer.waitFor({ state: 'visible' });
+      assert.equal(await page.getByTestId('qty-input-AST-104').inputValue(), '0');
+      assert.match(await page.getByTestId('drawer-line-AST-104').innerText(), /Quantity pending/i);
+      await page.getByTestId('qty-input-AST-104').fill('-1');
+      assert.match(await page.getByTestId('card-quote-qty-AST-104').innerText(), /Invalid quantity|pending/i);
+      assert.doesNotMatch(await page.getByTestId('card-quote-qty-AST-104').innerText(), /50/);
+      await page.getByTestId('qty-input-AST-104').fill('50');
+      await page.getByTestId('qty-input-AST-104').blur();
+      assert.equal((await page.getByTestId('card-quote-qty-AST-104').innerText()).trim(), 'In quote: 50');
       assert.match(await page.getByTestId('drawer-line-AST-104').innerText(), /50\+|formal fleet quote/i);
 
       // Missing power source blocks advance

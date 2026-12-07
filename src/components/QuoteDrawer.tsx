@@ -212,6 +212,10 @@ interface QuoteDrawerProps {
   onSetSubmittedRecord: (record: SubmittedRfqRecord | null) => void;
   onResetQuote: () => void;
   onOpenPolicy: (policy: PolicyItem) => void;
+  lineQtyDrafts?: Record<string, string>;
+  onLineQtyDraftsChange?: React.Dispatch<React.SetStateAction<Record<string, string>>>;
+  lineQtyErrors?: Record<string, string>;
+  onLineQtyErrorsChange?: React.Dispatch<React.SetStateAction<Record<string, string>>>;
 }
 
 export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
@@ -232,6 +236,10 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   onSetSubmittedRecord,
   onResetQuote,
   onOpenPolicy,
+  lineQtyDrafts: controlledLineQtyDrafts,
+  onLineQtyDraftsChange,
+  lineQtyErrors: controlledLineQtyErrors,
+  onLineQtyErrorsChange,
 }) => {
   const drawerSupplierReadiness = checkSupplierConfigurationCompleteness(
     storefront.supplierConfig
@@ -247,8 +255,28 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   const [manualQtyDraft, setManualQtyDraft] = useState('1');
   const [manualFieldErrors, setManualFieldErrors] = useState<ManualVehicleErrors>({});
 
-  const [lineQtyDrafts, setLineQtyDrafts] = useState<Record<string, string>>({});
-  const [lineQtyErrors, setLineQtyErrors] = useState<Record<string, string>>({});
+  const [localLineQtyDrafts, setLocalLineQtyDrafts] = useState<Record<string, string>>({});
+  const [localLineQtyErrors, setLocalLineQtyErrors] = useState<Record<string, string>>({});
+  const lineQtyDrafts = controlledLineQtyDrafts ?? localLineQtyDrafts;
+  const lineQtyErrors = controlledLineQtyErrors ?? localLineQtyErrors;
+  const setLineQtyDrafts: React.Dispatch<React.SetStateAction<Record<string, string>>> = (
+    updater
+  ) => {
+    if (onLineQtyDraftsChange) {
+      onLineQtyDraftsChange(updater);
+    } else {
+      setLocalLineQtyDrafts(updater);
+    }
+  };
+  const setLineQtyErrors: React.Dispatch<React.SetStateAction<Record<string, string>>> = (
+    updater
+  ) => {
+    if (onLineQtyErrorsChange) {
+      onLineQtyErrorsChange(updater);
+    } else {
+      setLocalLineQtyErrors(updater);
+    }
+  };
   const [groupCountDrafts, setGroupCountDrafts] = useState<Record<string, string>>({});
   const [groupCountErrors, setGroupCountErrors] = useState<Record<string, string>>({});
   const [groupPowerErrors, setGroupPowerErrors] = useState<Record<string, string>>({});
@@ -305,8 +333,8 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     setManualQtyDraft('1');
     setIsSubmitting(false);
     setPendingFocus(null);
-    setLineQtyDrafts({});
-    setLineQtyErrors({});
+    setLocalLineQtyDrafts({});
+    setLocalLineQtyErrors({});
     setGroupCountDrafts({});
     setGroupCountErrors({});
     setGroupPowerErrors({});
