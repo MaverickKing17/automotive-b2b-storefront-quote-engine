@@ -366,6 +366,183 @@ export function checkSupplierConfigurationCompleteness(
   };
 }
 
+export type SupplierConfigurationIntakeInput = Partial<
+  Omit<SupplierConfiguration, 'storefrontId' | 'storefrontCode'>
+>;
+
+export interface RejectedSupplierIntakeField {
+  key: SupplierConfigFieldKey | 'configurationStatus';
+  reason: string;
+}
+
+export interface SupplierIntakeApplicationResult {
+  config: SupplierConfiguration;
+  readiness: SupplierReadinessReport;
+  rejectedFields: RejectedSupplierIntakeField[];
+}
+
+export function applySupplierConfigurationIntake(
+  baseConfig: SupplierConfiguration,
+  intake: SupplierConfigurationIntakeInput
+): SupplierIntakeApplicationResult {
+  const rejectedFields: RejectedSupplierIntakeField[] = [];
+  const next: SupplierConfiguration = {
+    ...baseConfig,
+    policies: [...baseConfig.policies],
+  };
+
+  if (typeof intake.supplierLegalName === 'string') {
+    const val = intake.supplierLegalName.trim();
+    if (val && isPlaceholderValue(val)) {
+      rejectedFields.push({
+        key: 'supplierLegalName',
+        reason: 'Legal entity name cannot contain placeholder or demo text.',
+      });
+    } else {
+      next.supplierLegalName = val;
+    }
+  }
+
+  if (typeof intake.supplierDisplayName === 'string') {
+    const val = intake.supplierDisplayName.trim();
+    if (!val || isPlaceholderValue(val)) {
+      rejectedFields.push({
+        key: 'supplierDisplayName',
+        reason: 'Display name must be a real non-placeholder storefront name.',
+      });
+    } else {
+      next.supplierDisplayName = val;
+    }
+  }
+
+  if (typeof intake.supplierContactEmail === 'string') {
+    const val = intake.supplierContactEmail.trim();
+    if (val && !isValidNonPlaceholderEmail(val)) {
+      rejectedFields.push({
+        key: 'supplierContactEmail',
+        reason: 'Public contact email must be a valid non-placeholder email address.',
+      });
+    } else {
+      next.supplierContactEmail = val;
+    }
+  }
+
+  if (typeof intake.supplierPhone === 'string') {
+    const val = intake.supplierPhone.trim();
+    if (val && !isValidNonPlaceholderPhone(val)) {
+      rejectedFields.push({
+        key: 'supplierPhone',
+        reason: 'Support phone must be a real non-placeholder telephone number.',
+      });
+    } else {
+      next.supplierPhone = val;
+    }
+  }
+
+  if (typeof intake.supplierAddressOrHub === 'string') {
+    const val = intake.supplierAddressOrHub.trim();
+    if (val && isPlaceholderValue(val)) {
+      rejectedFields.push({
+        key: 'supplierAddressOrHub',
+        reason: 'Address or hub cannot contain placeholder or demo text.',
+      });
+    } else {
+      next.supplierAddressOrHub = val;
+    }
+  }
+
+  if (intake.rfqRecipientRoutingStatus !== undefined) {
+    next.rfqRecipientRoutingStatus = intake.rfqRecipientRoutingStatus;
+  }
+  if (intake.rfqRecipientRoutingConfigured !== undefined) {
+    next.rfqRecipientRoutingConfigured = Boolean(intake.rfqRecipientRoutingConfigured);
+  }
+  if (typeof intake.rfqRecipientRoutingLabel === 'string') {
+    const val = intake.rfqRecipientRoutingLabel.trim();
+    const hasEmail = val.includes('@') || EMAIL_RE.test(val);
+    if (hasEmail) {
+      rejectedFields.push({
+        key: 'rfqRecipientRouting',
+        reason:
+          'Routing label must not contain an email address; recipient addresses remain server-only.',
+      });
+      next.rfqRecipientRoutingLabel = '';
+      next.rfqRecipientRoutingStatus = 'pending';
+      next.rfqRecipientRoutingConfigured = false;
+    } else if (val && isPlaceholderValue(val)) {
+      rejectedFields.push({
+        key: 'rfqRecipientRouting',
+        reason: 'Routing label cannot contain placeholder or demo text.',
+      });
+    } else {
+      next.rfqRecipientRoutingLabel = val;
+    }
+  }
+
+  if (intake.policyConfigurationStatus !== undefined) {
+    next.policyConfigurationStatus = intake.policyConfigurationStatus;
+  }
+  if (Array.isArray(intake.policies) && intake.policies.length > 0) {
+    next.policies = intake.policies;
+  }
+
+  if (typeof intake.supportEscalationText === 'string') {
+    const val = intake.supportEscalationText.trim();
+    if (val && isPlaceholderValue(val)) {
+      rejectedFields.push({
+        key: 'supportEscalationText',
+        reason: 'Support/escalation text cannot contain placeholder or demo text.',
+      });
+    } else {
+      next.supportEscalationText = val;
+    }
+  }
+
+  if (intake.pricingPostureStatus !== undefined) {
+    next.pricingPostureStatus = intake.pricingPostureStatus;
+  }
+  if (typeof intake.pricingPostureNote === 'string') {
+    const val = intake.pricingPostureNote.trim();
+    if (val && isPlaceholderValue(val)) {
+      rejectedFields.push({
+        key: 'pricingPosture',
+        reason: 'Pricing posture note cannot contain placeholder or demo text.',
+      });
+    } else {
+      next.pricingPostureNote = val;
+    }
+  }
+
+  if (intake.compatibilityDataStatus !== undefined) {
+    next.compatibilityDataStatus = intake.compatibilityDataStatus;
+  }
+  if (typeof intake.compatibilityApproverName === 'string') {
+    const val = intake.compatibilityApproverName.trim();
+    if (val && isPlaceholderValue(val)) {
+      rejectedFields.push({
+        key: 'compatibilityDataApprover',
+        reason: 'Compatibility-data approver cannot contain placeholder or demo text.',
+      });
+    } else {
+      next.compatibilityApproverName = val;
+    }
+  }
+
+  if (intake.configurationStatus !== undefined) {
+    next.configurationStatus = intake.configurationStatus;
+  }
+
+  const readiness = checkSupplierConfigurationCompleteness(next);
+  if (intake.configurationStatus === 'pilot-ready' && !readiness.isPilotReady) {
+    rejectedFields.push({
+      key: 'configurationStatus',
+      reason: `Cannot enter pilot-ready mode while ${readiness.missingFields.length} required supplier-approved field(s) remain incomplete.`,
+    });
+  }
+
+  return { config: next, readiness, rejectedFields };
+}
+
 function buildDemoStorefrontPolicies(brandName: string, scopeSummary: string): PolicyItem[] {
   return [
     {

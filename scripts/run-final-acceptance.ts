@@ -7,9 +7,19 @@ import os from 'node:os';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Footer } from '../src/components/Footer';
+import { PoliciesSection } from '../src/components/PoliciesSection';
 import { QuoteDrawer } from '../src/components/QuoteDrawer';
-import { STOREFRONTS, STOREFRONT_ORDER } from '../src/data/storefronts';
-import { checkSupplierConfigurationCompleteness, type SupplierConfiguration } from '../src/data/supplierConfig';
+import {
+  STOREFRONTS,
+  STOREFRONT_ORDER,
+  applyStorefrontSupplierConfiguration,
+} from '../src/data/storefronts';
+import {
+  checkSupplierConfigurationCompleteness,
+  type SupplierConfigFieldKey,
+  type SupplierConfiguration,
+} from '../src/data/supplierConfig';
 
 const require = createRequire('/usr/local/share/bun-global/node_modules/playwright/package.json');
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -368,19 +378,58 @@ async function run() {
       assert.equal(await page.getByTestId('drawer-step-3').isVisible(), true);
     }
 
-    // 15. Supplier config status across all 4 storefronts on live server
+    // 15. Supplier config status & intake readiness across all 4 storefronts
     {
+      const expectedMissingKeys: SupplierConfigFieldKey[] = [
+        'supplierLegalName',
+        'supplierContactEmail',
+        'supplierPhone',
+        'supplierAddressOrHub',
+        'rfqRecipientRouting',
+        'policyText',
+        'supportEscalationText',
+        'pricingPosture',
+        'compatibilityDataApprover',
+      ];
+
       for (const storeId of STOREFRONT_ORDER) {
         const healthRes = await fetch(`${LIVE_BASE_URL}/api/health?storefront=${storeId}`);
         assert.equal(healthRes.status, 200);
-        const healthJson = (await healthRes.json()) as {
+        const healthRaw = await healthRes.text();
+        assert.equal(
+          /@|RFQ_RECIPIENT_|RESEND_API_KEY|SMTP_PASS|UPSTASH|KV_REST/i.test(healthRaw),
+          false,
+          `/api/health must not expose emails, env var names, or secrets (${storeId})`
+        );
+
+        const healthJson = JSON.parse(healthRaw) as {
           supplierConfigurationStatus: string;
           supplierPilotReady: boolean;
           routingConfigured: boolean;
+          configuredFieldCount: number;
+          requiredFieldCount: number;
+          missingFieldKeys: string[];
+          storefronts: Record<
+            string,
+            {
+              supplierConfigurationStatus: string;
+              supplierPilotReady: boolean;
+              routingConfigured: boolean;
+              configuredFieldCount: number;
+              requiredFieldCount: number;
+              missingFieldKeys: string[];
+            }
+          >;
         };
         assert.equal(healthJson.supplierConfigurationStatus, 'demo');
         assert.equal(healthJson.supplierPilotReady, false);
         assert.equal(healthJson.routingConfigured, false);
+        assert.equal(healthJson.configuredFieldCount, 1);
+        assert.equal(healthJson.requiredFieldCount, 10);
+        assert.deepEqual(healthJson.missingFieldKeys, expectedMissingKeys);
+        assert.equal(healthJson.storefronts[storeId].configuredFieldCount, 1);
+        assert.equal(healthJson.storefronts[storeId].requiredFieldCount, 10);
+        assert.deepEqual(healthJson.storefronts[storeId].missingFieldKeys, expectedMissingKeys);
 
         const readiness = checkSupplierConfigurationCompleteness(STOREFRONTS[storeId].supplierConfig);
         assert.equal(readiness.isPilotReady, false);
@@ -389,16 +438,145 @@ async function run() {
 
         await page.goto(`${LIVE_BASE_URL}/?store=${storeId}#policies`, { waitUntil: 'networkidle' });
         const policiesText = await page.locator('#policies').innerText();
+        const footerText = await page.locator('footer').innerText();
         assert.match(policiesText, /Demo policy placeholders — supplier configuration required/i);
         assert.match(policiesText, /Not pilot-ready — demo mode/i);
-        assert.match(policiesText, /Required before pilot/i);
+        assert.match(policiesText, /Required before pilot\s*\(1\/10 required items configured\)/i);
+        assert.match(policiesText, /Not pilot-ready · 9 supplier-approved items missing/i);
         assert.match(policiesText, /RFQ destination pending supplier confirmation/i);
-        assert.equal(/server-side|stays hidden from browser|RFQ_RECIPIENT_|RESEND_API_KEY|webhook|\/api\/rfq/i.test(policiesText), false);
+        assert.match(footerText, /Demo mode — supplier configuration incomplete \(9 of 10 required fields pending\)/i);
+        assert.equal(
+          /server-side|stays hidden from browser|RFQ_RECIPIENT_|RESEND_API_KEY|webhook|\/api\/rfq/i.test(
+            policiesText + '\n' + footerText
+          ),
+          false
+        );
       }
+
+      // 15b. Supplier configuration intake guardrails:
+      //      - Rejects placeholders & emails in routing label
+      //      - Partial intake + premature 'pilot-ready' stays 'demo' / 'Not pilot-ready'
+      //      - Full valid intake reaches 10/10 pilot-ready without mutating default STOREFRONTS
+      const rejectedIntake = applyStorefrontSupplierConfiguration(STOREFRONTS.astrateq, {
+        supplierLegalName: 'Demo Placeholder Corp',
+        supplierContactEmail: 'sales@example.com',
+        supplierPhone: '+1 416 555 0199',
+        rfqRecipientRoutingStatus: 'configured',
+        rfqRecipientRoutingConfigured: true,
+        rfqRecipientRoutingLabel: 'secret-inbox@supplier-corp.invalid',
+        configurationStatus: 'pilot-ready',
+      });
+      assert.equal(rejectedIntake.intakeResult.readiness.isPilotReady, false);
+      assert.equal(rejectedIntake.intakeResult.readiness.effectiveStatus, 'demo');
+      assert.equal(rejectedIntake.intakeResult.readiness.configuredFieldCount, 1);
+      assert.equal(
+        rejectedIntake.intakeResult.readiness.resolvedDisplay.rfqRoutingDisplay.includes('@'),
+        false,
+        'Routing display must never expose an email address'
+      );
+      assert.ok(
+        rejectedIntake.intakeResult.rejectedFields.some((r) => r.key === 'supplierLegalName')
+      );
+      assert.ok(
+        rejectedIntake.intakeResult.rejectedFields.some((r) => r.key === 'supplierContactEmail')
+      );
+      assert.ok(
+        rejectedIntake.intakeResult.rejectedFields.some((r) => r.key === 'supplierPhone')
+      );
+      assert.ok(
+        rejectedIntake.intakeResult.rejectedFields.some((r) => r.key === 'rfqRecipientRouting')
+      );
+      assert.ok(
+        rejectedIntake.intakeResult.rejectedFields.some((r) => r.key === 'configurationStatus')
+      );
+
+      const partialIntake = applyStorefrontSupplierConfiguration(STOREFRONTS.astrateq, {
+        supplierLegalName: 'Astrateq Mobility Corp.',
+        supplierContactEmail: 'procurement@astrateq-pilot.invalid',
+        configurationStatus: 'pilot-ready',
+      });
+      assert.equal(partialIntake.intakeResult.readiness.isPilotReady, false);
+      assert.equal(partialIntake.intakeResult.readiness.effectiveStatus, 'demo');
+      assert.equal(partialIntake.intakeResult.readiness.configuredFieldCount, 3);
+      assert.equal(partialIntake.intakeResult.readiness.missingFields.length, 7);
+      const partialPoliciesHtml = renderToStaticMarkup(
+        React.createElement(PoliciesSection, {
+          storefrontId: 'astrateq',
+          theme: partialIntake.storefront.theme,
+          policies: partialIntake.storefront.policies,
+          contactInfo: partialIntake.storefront.contactInfo,
+          supplierConfig: partialIntake.storefront.supplierConfig,
+          onOpenPolicy: () => {},
+        })
+      );
+      assert.match(partialPoliciesHtml, /Not pilot-ready — demo mode/i);
+      assert.match(partialPoliciesHtml, /3\/10 required items configured/i);
+      assert.match(partialPoliciesHtml, /7 supplier-approved items missing/i);
+      assert.match(partialPoliciesHtml, /Astrateq Mobility Corp\./);
+      assert.match(partialPoliciesHtml, /procurement@astrateq-pilot\.invalid/);
+      assert.match(partialPoliciesHtml, /Pending supplier phone configuration/i);
+
+      const fullIntake = applyStorefrontSupplierConfiguration(STOREFRONTS.astrateq, {
+        supplierLegalName: 'Astrateq Mobility Corp.',
+        supplierContactEmail: 'procurement@astrateq-pilot.invalid',
+        supplierPhone: '+1 (416) 722-9100',
+        supplierAddressOrHub: 'Toronto Logistics Hub, ON',
+        rfqRecipientRoutingStatus: 'configured',
+        rfqRecipientRoutingConfigured: true,
+        rfqRecipientRoutingLabel: 'Toronto Commercial Intake Desk',
+        policyConfigurationStatus: 'supplier-approved',
+        policies: STOREFRONTS.astrateq.policies.map((p) => ({
+          ...p,
+          demoTag: 'Approved Commercial Terms',
+          summary: `${p.title} approved for commercial pilot.`,
+          fullText: [`${p.title} terms approved by Astrateq Mobility Corp.`],
+        })),
+        supportEscalationText: 'Mon–Fri 08:00–18:00 ET escalation desk.',
+        pricingPostureStatus: 'supplier-approved',
+        pricingPostureNote: 'Approved 2026 commercial CAD pricing tiers.',
+        compatibilityDataStatus: 'supplier-approved',
+        compatibilityApproverName: 'Fleet Engineering Sign-off',
+        configurationStatus: 'pilot-ready',
+      });
+      assert.equal(fullIntake.intakeResult.rejectedFields.length, 0);
+      assert.equal(fullIntake.intakeResult.readiness.isPilotReady, true);
+      assert.equal(fullIntake.intakeResult.readiness.effectiveStatus, 'pilot-ready');
+      assert.equal(fullIntake.intakeResult.readiness.configuredFieldCount, 10);
+      assert.equal(fullIntake.intakeResult.readiness.missingFields.length, 0);
+
+      const fullPoliciesHtml = renderToStaticMarkup(
+        React.createElement(PoliciesSection, {
+          storefrontId: 'astrateq',
+          theme: fullIntake.storefront.theme,
+          policies: fullIntake.storefront.policies,
+          contactInfo: fullIntake.storefront.contactInfo,
+          supplierConfig: fullIntake.storefront.supplierConfig,
+          onOpenPolicy: () => {},
+        })
+      );
+      const fullFooterHtml = renderToStaticMarkup(
+        React.createElement(Footer, {
+          storefront: fullIntake.storefront,
+          onOpenDrawer: () => {},
+          onSelectStorefront: () => {},
+        })
+      );
+      assert.match(fullPoliciesHtml, /Pilot-ready supplier configuration/i);
+      assert.equal(/Not pilot-ready/i.test(fullPoliciesHtml), false);
+      assert.match(fullFooterHtml, /Toronto Logistics Hub, ON/);
+      assert.match(fullFooterHtml, /Pilot-ready supplier configuration/);
+      assert.equal(/Demo mode/i.test(fullFooterHtml), false);
+
+      // Base STOREFRONTS remains untouched in demo mode
+      assert.equal(
+        checkSupplierConfigurationCompleteness(STOREFRONTS.astrateq.supplierConfig).configuredFieldCount,
+        1
+      );
 
       results.supplierConfigStatus = {
         status: 'PASS',
-        details: 'All 4 storefronts report Not pilot-ready — demo mode (1/10 configured: display name; 9/10 supplier-approved items missing), routingConfigured=false, zero env vars exposed in UI.',
+        details:
+          'All 4 storefronts report Not pilot-ready — demo mode (1/10 configured, 9/10 missing) on /api/health & UI; supplier intake helper rejects placeholders/routing-emails/premature pilot-ready, counts partial intake (3/10) truthfully, and supports full 10/10 transition without mutating demo defaults.',
       };
     }
 

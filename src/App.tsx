@@ -643,6 +643,8 @@ export default function App() {
           key={`process-${activeStorefront.id}`}
           theme={activeStorefront.theme}
           steps={activeStorefront.processSteps}
+          storefrontId={activeStorefront.id}
+          supplierConfig={activeStorefront.supplierConfig}
         />
 
         <SpecAssistSection key={`spec-${activeStorefront.id}`} storefront={activeStorefront} />

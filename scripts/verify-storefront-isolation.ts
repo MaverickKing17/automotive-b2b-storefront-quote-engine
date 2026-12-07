@@ -15,7 +15,10 @@ import os from 'node:os';
 import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { Header } from '../src/components/Header';
+import { TrustPillarsStrip } from '../src/components/CategoryShowcase';
 import { HeroSection } from '../src/components/HeroSection';
+import { ProcessSection } from '../src/components/ProcessSection';
 import { QuoteDrawer } from '../src/components/QuoteDrawer';
 
 const require = createRequire('/usr/local/share/bun-global/node_modules/playwright/package.json');
@@ -291,6 +294,42 @@ async function verifyBackendAndDomainIsolation() {
   );
   assert.equal(configuredDrawerMarkup.includes('drawer-upfit-hub-sample-label'), false);
   assert.match(configuredDrawerMarkup, /Upfitting hub location/);
+  assert.match(configuredDrawerMarkup, /Toronto, Calgary, Vancouver, or Montreal hubs/);
+
+  const configuredHeaderMarkup = renderToStaticMarkup(
+    React.createElement(Header, {
+      storefront: configuredTrueNorthStorefront,
+      lineItemCount: 0,
+      searchQuery: '',
+      onSearchChange: () => {},
+      onSelectCategory: () => {},
+      onOpenDrawer: () => {},
+    })
+  );
+  assert.match(configuredHeaderMarkup, /Find a Location/);
+  assert.match(configuredHeaderMarkup, /Locations/);
+  assert.equal(configuredHeaderMarkup.includes('Sample Hub Scenarios'), false);
+
+  const configuredPillarsMarkup = renderToStaticMarkup(
+    React.createElement(TrustPillarsStrip, {
+      storefront: configuredTrueNorthStorefront,
+    })
+  );
+  assert.match(configuredPillarsMarkup, /Multiple Locations/);
+  assert.match(configuredPillarsMarkup, /Canadian regional bays/);
+  assert.equal(configuredPillarsMarkup.includes('Sample Hub Scenarios'), false);
+
+  const configuredProcessMarkup = renderToStaticMarkup(
+    React.createElement(ProcessSection, {
+      theme: configuredTrueNorthStorefront.theme,
+      steps: configuredTrueNorthStorefront.processSteps,
+      storefrontId: configuredTrueNorthStorefront.id,
+      supplierConfig: configuredTrueNorthStorefront.supplierConfig,
+    })
+  );
+  assert.match(configuredProcessMarkup, /Select hub, chassis &amp; trade/);
+  assert.match(configuredProcessMarkup, /Choose your Canadian installation hub/);
+  assert.equal(configuredProcessMarkup.includes('Preview sample hub, chassis'), false);
 }
 
 async function verifyBrowserIsolation() {
@@ -385,13 +424,36 @@ async function verifyBrowserIsolation() {
     assert.match(tnPoliciesText, /Pending supplier address \/ distribution hub configuration/i);
     assert.match(tnPoliciesText, /Not pilot-ready — demo mode/i);
 
-    // Also verify TrueNorth QuoteDrawer Step 1 & Step 3 label the hub selector as sample scenario
+    // Surrounding nav, hero strip, and STEP 01/03 copy must align with sample-data disclosure
+    const tnHeaderText = await page.locator('header').innerText();
+    assert.match(tnHeaderText, /Sample Hubs/);
+    assert.match(tnHeaderText, /Sample Hub Scenarios/);
+    assert.equal(tnHeaderText.includes('Find a Location'), false);
+
+    const tnHeroHubPillarText = await page.getByTestId('truenorth-hero-hub-pillar').innerText();
+    assert.match(tnHeroHubPillarText, /Sample Hub Scenarios/);
+    assert.match(tnHeroHubPillarText, /Supplier hub pending \(demo only\)/i);
+    assert.equal(tnHeroHubPillarText.includes('Multiple Locations'), false);
+    assert.equal(tnHeroHubPillarText.includes('Canadian regional bays'), false);
+
+    const tnStep1ProcessText = await page.getByTestId('truenorth-process-step-01').innerText();
+    assert.match(tnStep1ProcessText, /Preview sample hub, chassis & trade/i);
+    assert.match(tnStep1ProcessText, /Preview sample scenario hub options \(supplier hub configuration pending\)/i);
+    assert.equal(tnStep1ProcessText.includes('Choose your Canadian installation hub'), false);
+
+    const tnStep3ProcessText = await page.getByTestId('truenorth-process-step-03').innerText();
+    assert.match(tnStep3ProcessText, /Submit demonstration upfit RFQ/i);
+
+    // Also verify TrueNorth QuoteDrawer Step 1 labels the hub selector & install note as sample scenario
     await page.getByTestId('add-to-quote-TNU-105').click();
     await page.waitForSelector('[data-testid="quote-drawer"]');
     assert.match(
       await page.getByTestId('drawer-upfit-hub-sample-label').innerText(),
       /Sample scenario options only — supplier hub configuration pending/i
     );
+    const tnDrawerStep1Text = await page.getByTestId('drawer-step-1').innerText();
+    assert.equal(tnDrawerStep1Text.includes('Toronto, Calgary, Vancouver, or Montreal hubs'), false);
+    assert.match(tnDrawerStep1Text, /actual bay locations require supplier hub configuration/i);
     await page.getByLabel('Close quote drawer').click();
 
     // Switch back to Astrateq and verify Astrateq's quote state stayed isolated (still has AST-208 qty 2 & Rivian group, NO NLT-415)

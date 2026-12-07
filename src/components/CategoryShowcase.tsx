@@ -10,6 +10,7 @@ import {
   Zap,
 } from 'lucide-react';
 import type { StorefrontConfig, TrustPillar } from '../data/storefronts';
+import { checkSupplierConfigurationCompleteness } from '../data/supplierConfig';
 import { scrollElementIntoView } from '../utils/scrollUtils';
 
 interface CategoryShowcaseProps {
@@ -36,6 +37,10 @@ export const TrustPillarsStrip: React.FC<{
   overlapping?: boolean;
 }> = ({ storefront, overlapping = false }) => {
   const { theme, trustPillars } = storefront;
+  const supplierReadiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
+  const upfitHubConfigPending =
+    storefront.id === 'truenorth' &&
+    supplierReadiness.missingFields.some((f) => f.key === 'supplierAddressOrHub');
   const iconColor =
     storefront.id === 'astrateq'
       ? theme.accentInfo
@@ -65,37 +70,51 @@ export const TrustPillarsStrip: React.FC<{
         }}
         className="grid grid-cols-1 md:grid-cols-3 rounded-xl border divide-y md:divide-y-0 md:divide-x shadow-lg"
       >
-        {trustPillars.map((pillar) => (
-          <div
-            key={pillar.title}
-            style={{ borderColor: stripBorder }}
-            className="min-w-0 flex items-center md:justify-center gap-3.5 px-4 sm:px-6 py-4"
-          >
+        {trustPillars.map((pillar) => {
+          const isTrueNorthHubPillar =
+            storefront.id === 'truenorth' && pillar.icon === 'mappin';
+          const displayTitle =
+            isTrueNorthHubPillar && upfitHubConfigPending
+              ? 'Sample Hub Scenarios'
+              : pillar.title;
+          const displaySubtitle =
+            isTrueNorthHubPillar && upfitHubConfigPending
+              ? 'Supplier hub pending (demo only)'
+              : pillar.subtitle;
+
+          return (
             <div
-              style={{
-                borderColor: `${iconColor}44`,
-                backgroundColor: `${iconColor}14`,
-              }}
-              className="w-10 h-10 rounded-lg border flex items-center justify-center shrink-0"
+              key={pillar.title}
+              data-testid={isTrueNorthHubPillar ? 'truenorth-hero-hub-pillar' : undefined}
+              style={{ borderColor: stripBorder }}
+              className="min-w-0 flex items-center md:justify-center gap-3.5 px-4 sm:px-6 py-4"
             >
-              <PillarIcon icon={pillar.icon} color={iconColor} />
-            </div>
-            <div className="min-w-0">
               <div
-                style={{ color: theme.textPrimary }}
-                className="text-sm font-semibold leading-snug break-words"
+                style={{
+                  borderColor: `${iconColor}44`,
+                  backgroundColor: `${iconColor}14`,
+                }}
+                className="w-10 h-10 rounded-lg border flex items-center justify-center shrink-0"
               >
-                {pillar.title}
+                <PillarIcon icon={pillar.icon} color={iconColor} />
               </div>
-              <div
-                style={{ color: theme.textSecondary }}
-                className="text-xs mt-0.5 leading-relaxed break-words"
-              >
-                {pillar.subtitle}
+              <div className="min-w-0">
+                <div
+                  style={{ color: theme.textPrimary }}
+                  className="text-sm font-semibold leading-snug break-words"
+                >
+                  {displayTitle}
+                </div>
+                <div
+                  style={{ color: theme.textSecondary }}
+                  className="text-xs mt-0.5 leading-relaxed break-words"
+                >
+                  {displaySubtitle}
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

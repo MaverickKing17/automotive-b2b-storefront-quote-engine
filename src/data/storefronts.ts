@@ -6,9 +6,12 @@ import {
   type PolicyItem,
 } from './clientConfig.js';
 import {
+  applySupplierConfigurationIntake,
   checkSupplierConfigurationCompleteness,
   SUPPLIER_CONFIGS,
   type SupplierConfiguration,
+  type SupplierConfigurationIntakeInput,
+  type SupplierIntakeApplicationResult,
 } from './supplierConfig.js';
 import type { FitmentEvaluation, PowerSourceOption, VehicleSelection } from '../types/quote.js';
 
@@ -1712,4 +1715,29 @@ export function getProductBySkuAcrossAll(
     if (found) return found;
   }
   return undefined;
+}
+
+export function applyStorefrontSupplierConfiguration(
+  baseStorefront: StorefrontConfig,
+  intake: SupplierConfigurationIntakeInput
+): {
+  storefront: StorefrontConfig;
+  intakeResult: SupplierIntakeApplicationResult;
+} {
+  const intakeResult = applySupplierConfigurationIntake(baseStorefront.supplierConfig, intake);
+  const { config, readiness } = intakeResult;
+  return {
+    storefront: {
+      ...baseStorefront,
+      brandName: readiness.resolvedDisplay.supplierName,
+      policies: config.policies,
+      contactInfo: {
+        email: readiness.resolvedDisplay.contactEmailDisplay,
+        phone: readiness.resolvedDisplay.phoneDisplay,
+        regionLabel: readiness.resolvedDisplay.addressOrHubDisplay,
+      },
+      supplierConfig: config,
+    },
+    intakeResult,
+  };
 }

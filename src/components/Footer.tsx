@@ -15,11 +15,14 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenDrawer,
   onSelectStorefront,
 }) => {
-  const { theme, contactInfo } = storefront;
+  const { theme } = storefront;
   const readiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
   const isAstrateq = storefront.id === 'astrateq';
   const footerBodyColor = isAstrateq ? '#B4BEC9' : theme.textSecondary;
   const footerMutedColor = isAstrateq ? '#B4BEC9' : theme.textMuted;
+  const displayRegionLabel = readiness.resolvedDisplay.addressOrHubDisplay;
+  const displayEmail = readiness.resolvedDisplay.contactEmailDisplay;
+  const displayPhone = readiness.resolvedDisplay.phoneDisplay;
 
   return (
     <footer
@@ -38,10 +41,10 @@ export const Footer: React.FC<FooterProps> = ({
                 style={{ color: theme.textPrimary }}
                 className="font-display text-sm font-bold uppercase tracking-wider"
               >
-                {storefront.brandName}
+                {readiness.resolvedDisplay.supplierName}
               </div>
               <div style={{ color: footerBodyColor }} className="text-xs mt-0.5 break-words">
-                {contactInfo.regionLabel} · {contactInfo.email} · {contactInfo.phone}
+                {displayRegionLabel} · {displayEmail} · {displayPhone}
               </div>
               <div style={{ color: footerMutedColor }} className="text-xs mt-0.5">
                 {readiness.isPilotReady

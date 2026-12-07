@@ -1,14 +1,33 @@
 import React from 'react';
 import { ArrowDown, ArrowRight } from 'lucide-react';
-import type { ProcessStepItem, StorefrontTheme } from '../data/storefronts';
+import type { ProcessStepItem, StorefrontId, StorefrontTheme } from '../data/storefronts';
+import {
+  checkSupplierConfigurationCompleteness,
+  type SupplierConfiguration,
+} from '../data/supplierConfig';
 
 interface ProcessSectionProps {
   theme: StorefrontTheme;
   steps: ProcessStepItem[];
+  storefrontId?: StorefrontId;
+  supplierConfig?: SupplierConfiguration;
 }
 
-export const ProcessSection: React.FC<ProcessSectionProps> = ({ theme, steps }) => {
+export const ProcessSection: React.FC<ProcessSectionProps> = ({
+  theme,
+  steps,
+  storefrontId,
+  supplierConfig,
+}) => {
   const infoColor = theme.isLight ? theme.accentPrimary : theme.accentInfo;
+  const upfitHubConfigPending =
+    storefrontId === 'truenorth' &&
+    Boolean(
+      supplierConfig &&
+        checkSupplierConfigurationCompleteness(supplierConfig).missingFields.some(
+          (f) => f.key === 'supplierAddressOrHub'
+        )
+    );
 
   return (
     <section
@@ -46,9 +65,26 @@ export const ProcessSection: React.FC<ProcessSectionProps> = ({ theme, steps }) 
           <div className="relative grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
             {steps.map((item, idx) => {
               const hasNextStep = idx < steps.length - 1;
+              let displayTitle = item.title;
+              let displayDescription = item.description;
+              if (upfitHubConfigPending) {
+                if (item.step === '01') {
+                  displayTitle = 'Preview sample hub, chassis & trade';
+                  displayDescription =
+                    'Preview sample scenario hub options (supplier hub configuration pending), specify vehicle make/model/use, and identify the required equipment bundle.';
+                } else if (item.step === '03') {
+                  displayTitle = 'Submit demonstration upfit RFQ';
+                  displayDescription =
+                    'Submit your vehicle groups and upfitting scope to the demonstration RFQ intake (supplier hub scheduling inactive while hub configuration is pending).';
+                }
+              }
+
               return (
                 <div
                   key={item.step}
+                  data-testid={
+                    storefrontId === 'truenorth' ? `truenorth-process-step-${item.step}` : undefined
+                  }
                   style={{
                     backgroundColor: theme.bgSurface,
                     borderColor: theme.border,
@@ -87,13 +123,13 @@ export const ProcessSection: React.FC<ProcessSectionProps> = ({ theme, steps }) 
                       style={{ color: theme.textPrimary }}
                       className="font-display text-lg font-bold mt-2 break-words"
                     >
-                      {item.title}
+                      {displayTitle}
                     </h3>
                     <p
                       style={{ color: theme.textSecondary }}
                       className="mt-2.5 text-sm leading-relaxed break-words"
                     >
-                      {item.description}
+                      {displayDescription}
                     </p>
                   </div>
                 </div>

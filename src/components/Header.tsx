@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, MapPin, Menu, Search, ShoppingCart, User, X } from 'lucide-react';
 import type { StorefrontConfig } from '../data/storefronts';
+import { checkSupplierConfigurationCompleteness } from '../data/supplierConfig';
 import { scrollElementIntoView } from '../utils/scrollUtils';
 import { StorefrontLogo } from './BlueprintArtwork';
 
@@ -25,6 +26,14 @@ export const Header: React.FC<HeaderProps> = ({
   const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
   const { theme } = storefront;
   const isAstrateq = storefront.id === 'astrateq';
+  const supplierReadiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
+  const upfitHubConfigPending =
+    storefront.id === 'truenorth' &&
+    supplierReadiness.missingFields.some((f) => f.key === 'supplierAddressOrHub');
+  const displayHeaderActionLabel =
+    upfitHubConfigPending && storefront.headerActionLabel === 'Find a Location'
+      ? 'Sample Hub Scenarios'
+      : storefront.headerActionLabel;
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -111,24 +120,28 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label="Storefront navigation"
             className="hidden lg:flex items-center gap-6 text-[13px] font-medium"
           >
-            {storefront.navLinks.map((link) => (
-              <a
-                key={link.label}
-                href={link.href}
-                onClick={() => {
-                  if (link.category) {
-                    onSelectCategory(link.category);
-                  }
-                }}
-                style={{ color: theme.isLight ? theme.textSecondary : '#CBD5E1' }}
-                className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-2 min-h-[36px] hover:opacity-100 opacity-90 transition-opacity"
-              >
-                <span>{link.label}</span>
-                {link.hasDropdown && (
-                  <ChevronDown className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
-                )}
-              </a>
-            ))}
+            {storefront.navLinks.map((link) => {
+              const displayLabel =
+                upfitHubConfigPending && link.href === '#locations' ? 'Sample Hubs' : link.label;
+              return (
+                <a
+                  key={link.label}
+                  href={link.href}
+                  onClick={() => {
+                    if (link.category) {
+                      onSelectCategory(link.category);
+                    }
+                  }}
+                  style={{ color: theme.isLight ? theme.textSecondary : '#CBD5E1' }}
+                  className="inline-flex items-center gap-1 whitespace-nowrap shrink-0 py-2 min-h-[36px] hover:opacity-100 opacity-90 transition-opacity"
+                >
+                  <span>{displayLabel}</span>
+                  {link.hasDropdown && (
+                    <ChevronDown className="w-3.5 h-3.5 opacity-70" aria-hidden="true" />
+                  )}
+                </a>
+              );
+            })}
           </nav>
         </div>
 
@@ -199,7 +212,7 @@ export const Header: React.FC<HeaderProps> = ({
             </span>
           </button>
 
-          {storefront.headerActionLabel && (
+          {displayHeaderActionLabel && (
             <button
               type="button"
               onClick={handleHeaderActionClick}
@@ -212,7 +225,7 @@ export const Header: React.FC<HeaderProps> = ({
               {storefront.id === 'truenorth' && (
                 <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
               )}
-              <span>{storefront.headerActionLabel}</span>
+              <span>{displayHeaderActionLabel}</span>
             </button>
           )}
 
@@ -273,20 +286,24 @@ export const Header: React.FC<HeaderProps> = ({
             )}
           </form>
           <nav aria-label="Mobile navigation" className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            {storefront.navLinks.map((link) => (
-              <a
-                key={link.label}
-                href={link.href}
-                onClick={() => {
-                  if (link.category) onSelectCategory(link.category);
-                  setMobileMenuOpen(false);
-                }}
-                style={{ color: theme.textPrimary }}
-                className="inline-flex items-center text-xs font-medium py-2 min-h-[40px]"
-              >
-                {link.label}
-              </a>
-            ))}
+            {storefront.navLinks.map((link) => {
+              const displayLabel =
+                upfitHubConfigPending && link.href === '#locations' ? 'Sample Hubs' : link.label;
+              return (
+                <a
+                  key={link.label}
+                  href={link.href}
+                  onClick={() => {
+                    if (link.category) onSelectCategory(link.category);
+                    setMobileMenuOpen(false);
+                  }}
+                  style={{ color: theme.textPrimary }}
+                  className="inline-flex items-center text-xs font-medium py-2 min-h-[40px]"
+                >
+                  {displayLabel}
+                </a>
+              );
+            })}
           </nav>
         </div>
       )}

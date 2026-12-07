@@ -1739,7 +1739,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           {storefront.installationAddonLabel}
                         </div>
                         <div style={{ color: theme.textSecondary }} className="text-[11px] mt-0.5">
-                          {storefront.installationAddonNote}
+                          {storefront.id === 'truenorth' && upfitHubConfigPending
+                            ? 'Sample scenario installation coordination — actual bay locations require supplier hub configuration.'
+                            : storefront.installationAddonNote}
                         </div>
                       </div>
                       <button

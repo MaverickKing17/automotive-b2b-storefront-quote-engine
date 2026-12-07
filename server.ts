@@ -94,6 +94,9 @@ export function createApiApp() {
             supplierConfigurationStatus: readiness.effectiveStatus,
             supplierPilotReady: readiness.isPilotReady,
             routingConfigured: routing.configured,
+            configuredFieldCount: readiness.configuredFieldCount,
+            requiredFieldCount: readiness.requiredFieldCount,
+            missingFieldKeys: readiness.missingFields.map((f) => f.key),
           },
         ];
       })
@@ -107,6 +110,9 @@ export function createApiApp() {
       supplierConfigurationStatus: activeStatus.supplierConfigurationStatus,
       supplierPilotReady: activeStatus.supplierPilotReady,
       routingConfigured: activeStatus.routingConfigured,
+      configuredFieldCount: activeStatus.configuredFieldCount,
+      requiredFieldCount: activeStatus.requiredFieldCount,
+      missingFieldKeys: activeStatus.missingFieldKeys,
       storageDurable: storageInfo.durable,
       storefronts: storefrontsStatus,
     });
