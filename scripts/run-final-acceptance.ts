@@ -605,6 +605,94 @@ async function run() {
       details: `Confirmed UI locks submit state post-confirmation; server replay returned 200 DUPLICATE_REPLAY (${quoteIdText}) with 1 send; modified qty returned 409 IDEMPOTENCY_CONFLICT.`,
     };
 
+    // 14. Post-submission draft retirement, confirmation access, and new-quote reset
+    const submittedScopeText = await e2ePage.getByTestId('rfq-submitted-scope').innerText();
+    assert.match(submittedScopeText, /AST-104/);
+    assert.match(submittedScopeText, /Qty:\s*12/);
+
+    // Return to showroom must NOT leave submitted items active in header or product cards
+    await e2ePage.getByTestId('rfq-confirmation').getByRole('button', { name: 'Return to showroom' }).click();
+    await e2ePage.getByTestId('quote-drawer').waitFor({ state: 'hidden' });
+    assert.equal(
+      (await e2ePage.locator('header').getByTestId('quote-line-item-count').innerText()).trim(),
+      '0',
+      'Header badge must return to 0 after returning to showroom'
+    );
+    const ast104CardAfterReturn = await e2ePage.getByTestId('product-card-AST-104').innerText();
+    assert.equal(
+      /In quote:/i.test(ast104CardAfterReturn),
+      false,
+      'Product card must not display stale "In quote:" count after submission'
+    );
+
+    // Reload must preserve 0 active items while keeping confirmation reachable
+    await e2ePage.reload({ waitUntil: 'networkidle' });
+    assert.equal(
+      (await e2ePage.locator('header').getByTestId('quote-line-item-count').innerText()).trim(),
+      '0',
+      'Header badge must remain 0 after reload'
+    );
+    const ast104CardAfterReload = await e2ePage.getByTestId('product-card-AST-104').innerText();
+    assert.equal(
+      /In quote:/i.test(ast104CardAfterReload),
+      false,
+      'Product card must remain free of "In quote:" after reload'
+    );
+
+    // Reopening Quote List shows confirmation reference and submitted details
+    await e2ePage.getByTestId('header-quote-list-btn').click();
+    await e2ePage.getByTestId('rfq-confirmation').waitFor({ state: 'visible' });
+    assert.equal((await e2ePage.getByTestId('rfq-quote-id').innerText()).trim(), quoteIdText);
+    const reopenedScope = await e2ePage.getByTestId('rfq-submitted-scope').innerText();
+    assert.match(reopenedScope, /AST-104/);
+    assert.match(reopenedScope, /Qty:\s*12/);
+    assert.match(await e2ePage.getByTestId('rfq-confirmation').innerText(), /Morgan Chen/);
+
+    // Snapshot localStorage before clearing via Start a new quote so we can also test Return -> Re-add card flow
+    const confirmedStorageSnapshot = await e2ePage.evaluate(() => JSON.stringify(localStorage));
+
+    // "Start a new quote" clears confirmation and opens fresh 0-item draft
+    await e2ePage.getByTestId('start-new-quote-btn').click();
+    await e2ePage.getByTestId('drawer-step-1').waitFor({ state: 'visible' });
+    assert.equal(await e2ePage.getByTestId('rfq-confirmation').count(), 0);
+    assert.equal(await e2ePage.getByTestId('qty-input-AST-104').count(), 0);
+    await e2ePage.keyboard.press('Escape');
+    await e2ePage.getByTestId('quote-drawer').waitFor({ state: 'hidden' });
+    assert.equal(
+      (await e2ePage.locator('header').getByTestId('quote-line-item-count').innerText()).trim(),
+      '0'
+    );
+
+    // Return to showroom -> click Request a Quote on AST-104 starts a fresh 1-unit draft (never qty 12 or old contact)
+    const readdPage = await e2eCtx.newPage();
+    await readdPage.goto(`${LIVE_BASE_URL}/`, { waitUntil: 'networkidle' });
+    await readdPage.evaluate((raw: string) => {
+      const entries = JSON.parse(raw) as Record<string, string>;
+      localStorage.clear();
+      for (const [k, v] of Object.entries(entries)) {
+        localStorage.setItem(k, v);
+      }
+    }, confirmedStorageSnapshot);
+    await readdPage.reload({ waitUntil: 'networkidle' });
+    assert.equal(
+      (await readdPage.locator('header').getByTestId('quote-line-item-count').innerText()).trim(),
+      '0'
+    );
+    await readdPage.getByTestId('add-to-quote-AST-104').click();
+    await readdPage.getByTestId('drawer-step-1').waitFor({ state: 'visible' });
+    assert.equal(await readdPage.getByTestId('rfq-confirmation').count(), 0);
+    assert.equal(await readdPage.getByTestId('qty-input-AST-104').inputValue(), '1');
+    await readdPage.getByTestId('step1-continue-btn').click();
+    await readdPage.getByTestId('drawer-step-2').waitFor({ state: 'visible' });
+    assert.equal(await readdPage.locator('#contact-full-name').inputValue(), '');
+    await readdPage.close();
+
+    results.postSubmitDraftState = {
+      status: 'PASS',
+      details:
+        'Return to showroom immediately clears active header/card draft counts while keeping confirmation reference & submitted scope reachable across reopen/reload; card re-add starts fresh 1-unit draft; Start a new quote resets to 0 items.',
+    };
+
     await e2eCtx.close();
 
     console.log(JSON.stringify({ ok: true, results }, null, 2));

@@ -472,7 +472,16 @@ export default function App() {
   };
 
   const handleSetSubmittedRecord = (record: SubmittedRfqRecord | null) => {
-    setQuoteState((prev) => ({ ...prev, submittedRecord: record }));
+    if (!record) {
+      setQuoteState((prev) => ({ ...prev, submittedRecord: null }));
+      return;
+    }
+    const fresh = createInitialQuoteState(storefrontId);
+    setQuoteState({
+      ...fresh,
+      submittedRecord: record,
+    });
+    setFitmentResetNonce((n) => n + 1);
   };
 
   const handleCheckedVehicleChange = (nextChecked: CheckedVehicleSelection | null) => {

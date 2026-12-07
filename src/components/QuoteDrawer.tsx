@@ -785,6 +785,17 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         deliveryProof: proofObj,
         payload: persistedRecordPayload,
       });
+      setLineQtyDrafts({});
+      setLineQtyErrors({});
+      setGroupCountDrafts({});
+      setGroupCountErrors({});
+      setGroupPowerErrors({});
+      setGroupCompletenessErrors({});
+      setManualFieldErrors({});
+      setStep1Error(null);
+      setStep2FieldErrors({});
+      setStep2Error(null);
+      setHoneypotValue('');
     } catch (err) {
       if (err instanceof Error && err.name === 'AbortError') {
         setSubmitError(
@@ -1052,6 +1063,110 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         : 'Demonstration storefront — no commercial order, checkout payment, or live supplier dispatch has been processed.'}
                     </p>
                   </div>
+
+                  {(() => {
+                    const submittedLines = Array.isArray(submittedRecord.payload.hardwareLines)
+                      ? (submittedRecord.payload.hardwareLines as Array<{
+                          sku?: unknown;
+                          name?: unknown;
+                          quantity?: unknown;
+                          activeTier?: unknown;
+                        }>)
+                      : [];
+                    const submittedGroups = Array.isArray(submittedRecord.payload.vehicleGroups)
+                      ? (submittedRecord.payload.vehicleGroups as Array<{
+                          year?: unknown;
+                          make?: unknown;
+                          model?: unknown;
+                          vehicleClass?: unknown;
+                          vehicleCount?: unknown;
+                          powerSource?: unknown;
+                        }>)
+                      : [];
+                    if (submittedLines.length === 0 && submittedGroups.length === 0) {
+                      return null;
+                    }
+                    return (
+                      <div
+                        data-testid="rfq-submitted-scope"
+                        style={{
+                          backgroundColor: theme.bgSurface,
+                          borderColor: theme.border,
+                        }}
+                        className="border p-4 space-y-2.5"
+                      >
+                        <div
+                          style={{ color: infoColor }}
+                          className="text-xs font-mono-tech uppercase tracking-wider"
+                        >
+                          Submitted Request Details
+                        </div>
+                        {submittedLines.length > 0 && (
+                          <ul className="space-y-1.5 text-xs">
+                            {submittedLines.map((line, idx) => {
+                              const sku = typeof line.sku === 'string' ? line.sku : `Item ${idx + 1}`;
+                              const qty = typeof line.quantity === 'number' ? line.quantity : 1;
+                              const name = typeof line.name === 'string' ? line.name : '';
+                              const tier = typeof line.activeTier === 'string' ? line.activeTier : '';
+                              return (
+                                <li
+                                  key={`${sku}-${idx}`}
+                                  className="flex flex-wrap items-baseline justify-between gap-2 min-w-0 [overflow-wrap:anywhere]"
+                                >
+                                  <span>
+                                    <span className="font-mono-tech font-semibold">{sku}</span>
+                                    {name ? ` — ${name}` : ''}
+                                  </span>
+                                  <span
+                                    style={{ color: theme.textSecondary }}
+                                    className="font-mono-tech"
+                                  >
+                                    Qty: {qty}
+                                    {tier ? ` (${tier})` : ''}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                        {submittedGroups.length > 0 && (
+                          <ul
+                            style={{ borderColor: theme.border }}
+                            className={`space-y-1 text-xs ${
+                              submittedLines.length > 0 ? 'border-t pt-2' : ''
+                            }`}
+                          >
+                            {submittedGroups.map((grp, idx) => {
+                              const count =
+                                typeof grp.vehicleCount === 'number' ? grp.vehicleCount : 1;
+                              const label = [grp.year, grp.make, grp.model]
+                                .filter((v) => typeof v === 'string' && v.trim())
+                                .join(' ');
+                              const vClass =
+                                typeof grp.vehicleClass === 'string' && grp.vehicleClass
+                                  ? ` (${grp.vehicleClass})`
+                                  : '';
+                              const power =
+                                typeof grp.powerSource === 'string' && grp.powerSource
+                                  ? ` · ${grp.powerSource}`
+                                  : '';
+                              return (
+                                <li
+                                  key={`sub-vg-${idx}`}
+                                  style={{ color: theme.textSecondary }}
+                                  className="min-w-0 [overflow-wrap:anywhere]"
+                                >
+                                  {count} × {label || 'Vehicle group'}
+                                  {vClass}
+                                  {power}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   <div
                     style={{
