@@ -288,6 +288,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   const [honeypotValue, setHoneypotValue] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitErrorProof, setSubmitErrorProof] = useState<RfqDeliveryProof | null>(null);
   const [pendingFocus, setPendingFocus] = useState<{
     target: DrawerFocusTarget;
     nonce: number;
@@ -322,6 +323,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
   useEffect(() => {
     setSubmitError(null);
+    setSubmitErrorProof(null);
   }, [storefront.id, quoteState.idempotencyKey]);
 
   useEffect(() => {
@@ -552,6 +554,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
   const handleSubmitRfq = async () => {
     if (isSubmitting) return;
     setSubmitError(null);
+    setSubmitErrorProof(null);
 
     const step1Check = validateStep1State({
       lineItems,
@@ -690,7 +693,17 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         responseData = null;
       }
 
+      const proofObj =
+        responseData &&
+        typeof responseData.deliveryProof === 'object' &&
+        responseData.deliveryProof !== null
+          ? (responseData.deliveryProof as RfqDeliveryProof)
+          : undefined;
+
       if (!response.ok) {
+        if (proofObj) {
+          setSubmitErrorProof(proofObj);
+        }
         const serverError =
           responseData && typeof responseData.error === 'string' ? responseData.error : null;
         const preservedQuoteId =
@@ -709,13 +722,6 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         );
       }
 
-      const proofObj =
-        responseData &&
-        typeof responseData.deliveryProof === 'object' &&
-        responseData.deliveryProof !== null
-          ? (responseData.deliveryProof as RfqDeliveryProof)
-          : undefined;
-
       if (!externalWebhook) {
         const emailMeta =
           responseData &&
@@ -729,14 +735,21 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         const providerAcceptedOk = proofObj
           ? proofObj.providerAcceptance?.confirmed === true
           : emailMeta?.delivered === true;
+        const frontendConfirmationAllowed = proofObj
+          ? proofObj.frontendConfirmation?.allowedAfterServerConfirmation === true
+          : true;
         if (
           !responseData ||
           responseData.ok !== true ||
           typeof responseData.quoteId !== 'string' ||
           !responseData.quoteId.trim() ||
           !durableRecordedOk ||
-          !providerAcceptedOk
+          !providerAcceptedOk ||
+          !frontendConfirmationAllowed
         ) {
+          if (proofObj) {
+            setSubmitErrorProof(proofObj);
+          }
           throw new Error(
             'The quotation intake service did not confirm durable recording and mail acceptance with a quote reference. Your entered quote data has been preserved.'
           );
@@ -780,12 +793,18 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
           : undefined;
 
       const externalConfigured = Boolean(externalWebhook);
+      const durableRecorded = proofObj ? proofObj.durableRecording?.confirmed === true : true;
       const emailDelivered = Boolean(
         proofObj ? proofObj.providerAcceptance?.confirmed : emailDeliveryObj?.delivered
       );
       const isPilotConfirmedEmail =
-        !externalConfigured && emailDelivered && isSupplierComplete && serverPilotReady;
-      const isPilotConfirmedWebhook = externalConfigured && isSupplierComplete;
+        !externalConfigured &&
+        durableRecorded &&
+        emailDelivered &&
+        isSupplierComplete &&
+        serverPilotReady;
+      const isPilotConfirmedWebhook =
+        externalConfigured && durableRecorded && isSupplierComplete && serverPilotReady;
       const routingMode: 'demo' | 'pilot-ready' =
         isPilotConfirmedEmail || isPilotConfirmedWebhook ? 'pilot-ready' : 'demo';
 
@@ -798,7 +817,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
       const deliveryStatus = isPilotConfirmedWebhook
         ? 'Submitted and accepted by the configured supplier destination.'
         : isPilotConfirmedEmail
-          ? `Your RFQ was recorded and accepted by the mail provider for delivery to the configured ${storefront.brandName} supplier recipient (mailbox receipt is handled by the recipient mail system).`
+          ? `Your RFQ was recorded and accepted by the mail provider for delivery to the configured ${storefront.brandName} supplier recipient (mailbox receipt requires confirmation in the recipient mail system).`
           : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
 
       onSetSubmittedRecord({
@@ -855,6 +874,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
     setStep2Error(null);
     setHoneypotValue('');
     setSubmitError(null);
+    setSubmitErrorProof(null);
     onResetQuote();
   };
 
@@ -1000,12 +1020,23 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
               const isSupplierPilotReady = checkSupplierConfigurationCompleteness(
                 storefront.supplierConfig
               ).isPilotReady;
+              const proof = submittedRecord.deliveryProof;
+              const durableRecorded = proof ? proof.durableRecording?.confirmed === true : true;
+              const providerAccepted = proof
+                ? proof.providerAcceptance?.confirmed === true
+                : submittedRecord.emailDelivered === true;
+              const frontendConfirmationDisplayed = proof
+                ? proof.frontendConfirmation?.allowedAfterServerConfirmation === true
+                : true;
               const isPilotWebhook =
                 isSupplierPilotReady &&
+                durableRecorded &&
                 submittedRecord.mode === 'webhook' &&
                 submittedRecord.routingMode !== 'demo';
               const isPilotEmailRouted =
                 isSupplierPilotReady &&
+                durableRecorded &&
+                providerAccepted &&
                 submittedRecord.routingMode !== 'demo' &&
                 (submittedRecord.mode === 'email-routed' ||
                   submittedRecord.emailDelivered === true);
@@ -1013,6 +1044,49 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
               const displayedStatusCopy = isPilotConfirmed
                 ? submittedRecord.deliveryStatus
                 : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
+
+              const evidenceRows = [
+                {
+                  testId: 'proof-level-frontend',
+                  label: 'Frontend confirmation',
+                  status: frontendConfirmationDisplayed ? 'Displayed' : 'Not confirmed',
+                  ok: frontendConfirmationDisplayed,
+                  detail:
+                    'Browser confirmation screen shown after receiving an intake response (UI confirmation alone does not verify delivery).',
+                },
+                {
+                  testId: 'proof-level-durable',
+                  label: 'Durable RFQ recording',
+                  status: durableRecorded ? 'Recorded' : 'Not recorded',
+                  ok: durableRecorded,
+                  detail: durableRecorded
+                    ? 'Quote reference and request details persisted to durable intake records.'
+                    : 'Durable intake recording could not be confirmed.',
+                },
+                {
+                  testId: 'proof-level-provider',
+                  label: 'Mail provider acceptance',
+                  status: providerAccepted
+                    ? isPilotConfirmed
+                      ? 'Accepted for supplier dispatch'
+                      : 'Accepted (demo route only)'
+                    : 'Not accepted',
+                  ok: providerAccepted && isPilotConfirmed,
+                  detail: providerAccepted
+                    ? isPilotConfirmed
+                      ? 'Outbound mail transport accepted the RFQ for dispatch to the configured supplier destination.'
+                      : 'Outbound mail transport accepted the demonstration intake request; supplier configuration is incomplete, so live supplier delivery is not claimed.'
+                    : 'Outbound mail transport acceptance was not confirmed.',
+                },
+                {
+                  testId: 'proof-level-mailbox',
+                  label: 'Mailbox receipt',
+                  status: 'Not verified',
+                  ok: false,
+                  detail:
+                    'Recipient inbox arrival is not verified automatically and requires a manual mailbox check.',
+                },
+              ];
 
               return (
                 <div className="space-y-5" data-testid="rfq-confirmation">
@@ -1084,6 +1158,55 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                     >
                       {displayedStatusCopy}
                     </p>
+
+                    <div
+                      data-testid="rfq-delivery-evidence"
+                      style={{
+                        backgroundColor: theme.bgElevated,
+                        borderColor: theme.border,
+                      }}
+                      className="border p-3.5 space-y-2.5"
+                    >
+                      <div
+                        style={{ color: infoColor }}
+                        className="text-[11px] font-mono-tech uppercase tracking-wider font-semibold"
+                      >
+                        Delivery Evidence Levels
+                      </div>
+                      <ul className="space-y-2 text-xs">
+                        {evidenceRows.map((row) => (
+                          <li
+                            key={row.testId}
+                            data-testid={row.testId}
+                            style={{ borderColor: theme.border }}
+                            className="border-t pt-2 first:border-t-0 first:pt-0 space-y-0.5 min-w-0"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span
+                                style={{ color: theme.textPrimary }}
+                                className="font-semibold"
+                              >
+                                {row.label}
+                              </span>
+                              <span
+                                style={{
+                                  color: row.ok ? theme.badgeVerifiedText : theme.badgeWarnText,
+                                }}
+                                className="font-mono-tech text-[11px] font-semibold uppercase tracking-wider"
+                              >
+                                {row.status}
+                              </span>
+                            </div>
+                            <p
+                              style={{ color: theme.textSecondary }}
+                              className="text-[11px] leading-relaxed break-words"
+                            >
+                              {row.detail}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
 
                     <p style={{ color: theme.textMuted }} className="text-xs font-mono-tech">
                       {isPilotConfirmed
@@ -3481,9 +3604,51 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         borderColor: theme.badgeWarnBorder,
                         color: theme.badgeWarnText,
                       }}
-                      className="border p-3.5 text-xs leading-relaxed"
+                      className="border p-3.5 text-xs leading-relaxed space-y-2.5"
                     >
-                      {submitError}
+                      <p className="break-words">{submitError}</p>
+                      {submitErrorProof && (
+                        <ul
+                          data-testid="rfq-error-delivery-evidence"
+                          style={{
+                            backgroundColor: theme.bgSurface,
+                            borderColor: theme.border,
+                            color: theme.textPrimary,
+                          }}
+                          className="border p-2.5 space-y-1.5 text-[11px]"
+                        >
+                          <li className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold">Frontend confirmation</span>
+                            <span className="font-mono-tech uppercase">
+                              {submitErrorProof.frontendConfirmation?.allowedAfterServerConfirmation
+                                ? 'Displayed'
+                                : 'Not issued'}
+                            </span>
+                          </li>
+                          <li className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold">Durable RFQ recording</span>
+                            <span className="font-mono-tech uppercase">
+                              {submitErrorProof.durableRecording?.confirmed
+                                ? 'Recorded'
+                                : 'Not recorded'}
+                            </span>
+                          </li>
+                          <li className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold">Mail provider acceptance</span>
+                            <span className="font-mono-tech uppercase">
+                              {submitErrorProof.providerAcceptance?.confirmed
+                                ? 'Accepted'
+                                : submitErrorProof.providerAcceptance?.attempted
+                                  ? 'Not accepted'
+                                  : 'Not attempted'}
+                            </span>
+                          </li>
+                          <li className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-semibold">Mailbox receipt</span>
+                            <span className="font-mono-tech uppercase">Not verified</span>
+                          </li>
+                        </ul>
+                      )}
                     </div>
                   )}
                 </div>

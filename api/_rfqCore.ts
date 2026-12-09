@@ -736,6 +736,16 @@ export async function processRfqSubmission(
             ok: false,
             code: 'STORAGE_ERROR' satisfies RfqOutcomeCode,
             error: 'Durable RFQ intake storage lookup failed. No supplier email was sent.',
+            recordPreserved: false,
+            routingMode,
+            supplierConfigurationStatus: routingMode,
+            supplierPilotReady,
+            deliveryProof: buildDeliveryProof({
+              durableRecorded: false,
+              providerAttempted: false,
+              providerAccepted: false,
+              allowFrontendConfirmation: false,
+            }),
           },
         };
       }
@@ -1100,6 +1110,16 @@ export async function processRfqSubmission(
           code: 'STORAGE_ERROR' satisfies RfqOutcomeCode,
           error:
             'Durable RFQ intake storage is temporarily unavailable. Your entered quote data has been preserved; no supplier email was sent.',
+          recordPreserved: false,
+          routingMode,
+          supplierConfigurationStatus: routingMode,
+          supplierPilotReady,
+          deliveryProof: buildDeliveryProof({
+            durableRecorded: false,
+            providerAttempted: false,
+            providerAccepted: false,
+            allowFrontendConfirmation: false,
+          }),
         },
       };
     }

@@ -374,6 +374,12 @@ async function run() {
       assert.match(errText, /RFQ destination is pending supplier confirmation/i);
       assert.match(errText, /entered quote data has been preserved/i);
       assert.equal(/server-side|endpoint|payload|RESEND|SMTP|UPSTASH|KV_REST/i.test(errText), false);
+      const errEvidenceText = await page.getByTestId('rfq-error-delivery-evidence').innerText();
+      assert.match(errEvidenceText, /Frontend confirmation[\s\S]*Not issued/i);
+      const expectedDurableLabel = /Saved reference:/i.test(errText) ? /Recorded/i : /Not recorded/i;
+      assert.match(errEvidenceText, new RegExp(`Durable RFQ recording[\\s\\S]*${expectedDurableLabel.source}`, 'i'));
+      assert.match(errEvidenceText, /Mail provider acceptance[\s\S]*Not attempted/i);
+      assert.match(errEvidenceText, /Mailbox receipt[\s\S]*Not verified/i);
       assert.equal(await page.getByTestId('rfq-confirmation').count(), 0);
       assert.equal(await page.getByTestId('drawer-step-3').isVisible(), true);
     }
@@ -657,7 +663,7 @@ async function run() {
       details: `Live unconfigured runtime returned truthful 503 CONFIGURATION_ERROR while preserving form state; configured test-capture Express runtime returned 201 RFQ_SUBMITTED (${quoteIdText}) with 1 captured send.`,
     };
 
-    // 12. Confirmation wording (demo-intake + pilot-ready contract)
+    // 12. Confirmation wording & explicit 4-level delivery evidence (demo-intake + pilot-ready contract)
     const confirmationText = await e2ePage.getByTestId('rfq-confirmation').innerText();
     assert.match(confirmationText, /Quotation request submitted to the demonstration intake route/);
     assert.match(confirmationText, /Supplier configuration is currently in demo mode \(not pilot-ready\)/);
@@ -666,8 +672,19 @@ async function run() {
     assert.equal(confirmationText.includes('***'), false);
     assert.equal(confirmationText.includes('RFQ_RECIPIENT_'), false);
     assert.equal(confirmationText.includes('test-capture'), false);
+    assert.equal(/Resend|SendGrid|SMTP|\/api\/rfq/i.test(confirmationText), false);
 
-    // Also verify pilot-ready confirmation wording contract renders ONLY when supplier config is pilot-ready
+    // Explicit 4-level evidence panel checks on demo submission
+    const frontendEvidenceText = await e2ePage.getByTestId('proof-level-frontend').innerText();
+    const durableEvidenceText = await e2ePage.getByTestId('proof-level-durable').innerText();
+    const providerEvidenceText = await e2ePage.getByTestId('proof-level-provider').innerText();
+    const mailboxEvidenceText = await e2ePage.getByTestId('proof-level-mailbox').innerText();
+    assert.match(frontendEvidenceText, /Frontend confirmation[\s\S]*Displayed/i);
+    assert.match(durableEvidenceText, /Durable RFQ recording[\s\S]*Recorded/i);
+    assert.match(providerEvidenceText, /Mail provider acceptance[\s\S]*Accepted \(demo route only\)/i);
+    assert.match(mailboxEvidenceText, /Mailbox receipt[\s\S]*Not verified/i);
+
+    // Also verify pilot-ready confirmation wording contract renders ONLY when supplier config is pilot-ready AND provider acceptance + durable recording are confirmed
     const pilotConfig: SupplierConfiguration = {
       ...STOREFRONTS.astrateq.supplierConfig,
       supplierLegalName: 'Astrateq Mobility Corp.',
@@ -719,9 +736,23 @@ async function run() {
             submittedAt: '2026-12-05T15:45:00.000Z',
             mode: 'email-routed',
             routingMode: 'pilot-ready',
-            deliveryStatus: 'Your RFQ was accepted and emailed to the configured Astrateq Gadgets supplier recipient.',
+            deliveryStatus: 'Your RFQ was recorded and accepted by the mail provider for delivery to the configured Astrateq Gadgets supplier recipient.',
             externalDeliveryConfigured: true,
             emailDelivered: true,
+            deliveryProof: {
+              frontendConfirmation: {
+                stage: 'client-ui-only',
+                issuedByServer: false,
+                allowedAfterServerConfirmation: true,
+              },
+              durableRecording: { confirmed: true, recordedAt: '2026-12-05T15:45:00.000Z' },
+              providerAcceptance: { confirmed: true, attempted: true, acceptedAt: '2026-12-05T15:45:01.000Z' },
+              mailboxReceipt: {
+                confirmed: false,
+                verifiableByServer: false,
+                status: 'not-verified-by-mail-transport',
+              },
+            },
             payload: {
               hardwareLines: [{ sku: 'AST-104', quantity: 10 }],
               vehicleGroups: [],
@@ -750,10 +781,91 @@ async function run() {
       })
     );
     assert.match(pilotMarkup, /Quotation request emailed to the configured supplier recipient/);
+    assert.match(pilotMarkup, /Accepted for supplier dispatch/i);
+    assert.match(pilotMarkup, /Mailbox receipt[\s\S]*Not verified/i);
+
+    // Premature claim guard: even with pilot-ready supplierConfig, if providerAcceptance.confirmed is false, must NOT claim supplier delivery
+    const unacceptedPilotMarkup = renderToStaticMarkup(
+      React.createElement(QuoteDrawer, {
+        storefront: { ...STOREFRONTS.astrateq, supplierConfig: pilotConfig },
+        isOpen: true,
+        onClose: () => {},
+        quoteState: {
+          idempotencyKey: 'pilot-unaccepted-contract-01',
+          lineItems: [{ sku: 'AST-104', quantity: 10 }],
+          vehicleGroups: [],
+          installationRequested: false,
+          deployment: {
+            installationPreference: 'Self-install',
+            fleetSize: '6–25 vehicles',
+            rolloutTimeline: 'Immediate (0–30 days)',
+          },
+          contact: {
+            fullName: 'Morgan Chen',
+            companyName: 'Pacific Fleet Holdings',
+            workEmail: 'm.chen@pacific-fleet.invalid',
+            phone: '+1 604 555 0177',
+          },
+          currentStep: 3,
+          submittedRecord: {
+            quoteId: 'RFQ-AST-999002',
+            idempotencyKey: 'pilot-unaccepted-contract-01',
+            submittedAt: '2026-12-05T15:45:00.000Z',
+            mode: 'email-routed',
+            routingMode: 'pilot-ready',
+            deliveryStatus: 'Premature claim must be blocked',
+            externalDeliveryConfigured: true,
+            emailDelivered: false,
+            deliveryProof: {
+              frontendConfirmation: {
+                stage: 'client-ui-only',
+                issuedByServer: false,
+                allowedAfterServerConfirmation: true,
+              },
+              durableRecording: { confirmed: true, recordedAt: '2026-12-05T15:45:00.000Z' },
+              providerAcceptance: { confirmed: false, attempted: true },
+              mailboxReceipt: {
+                confirmed: false,
+                verifiableByServer: false,
+                status: 'not-verified-by-mail-transport',
+              },
+            },
+            payload: {
+              hardwareLines: [{ sku: 'AST-104', quantity: 10 }],
+              vehicleGroups: [],
+              contact: {
+                fullName: 'Morgan Chen',
+                companyName: 'Pacific Fleet Holdings',
+                workEmail: 'm.chen@pacific-fleet.invalid',
+                phone: '+1 604 555 0177',
+              },
+            },
+          },
+        },
+        onUpdateQuantity: () => {},
+        onRemoveLineItem: () => {},
+        onAddProduct: () => {},
+        onToggleInstallation: () => {},
+        onAddVehicleGroup: () => {},
+        onUpdateVehicleGroup: () => {},
+        onRemoveVehicleGroup: () => {},
+        onUpdateDeployment: () => {},
+        onUpdateContact: () => {},
+        onSetStep: () => {},
+        onSetSubmittedRecord: () => {},
+        onResetQuote: () => {},
+        onOpenPolicy: () => {},
+      })
+    );
+    assert.equal(
+      /Quotation request emailed to the configured supplier recipient/i.test(unacceptedPilotMarkup),
+      false
+    );
+    assert.match(unacceptedPilotMarkup, /Not accepted/i);
 
     results.confirmationWording = {
       status: 'PASS',
-      details: 'Demo confirmation cleanly states demonstration intake route (not pilot-ready) with zero leaked emails/masks/env vars/providers; pilot-ready mode wording verified via component contract.',
+      details: 'Explicit 4-level delivery evidence verified in demo confirmation and 503 error alerts; supplier-delivery wording gated on both complete supplier config and confirmed provider acceptance; mailbox receipt remains unverified with zero leaked emails/masks/env vars/providers.',
     };
 
     // 13. Duplicate guard (UI submit lock + server replay 200 + conflict 409)

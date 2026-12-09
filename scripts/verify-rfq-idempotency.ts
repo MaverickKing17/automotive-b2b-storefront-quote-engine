@@ -533,6 +533,19 @@ async function main() {
     assert.equal(storageFailRes.status, 503);
     assert.equal(storageFailRes.json.ok, false);
     assert.equal(storageFailRes.json.code, 'STORAGE_ERROR');
+    const storageFailProof = storageFailRes.json.deliveryProof as {
+      frontendConfirmation: { issuedByServer: boolean; allowedAfterServerConfirmation: boolean };
+      durableRecording: { confirmed: boolean };
+      providerAcceptance: { confirmed: boolean; attempted: boolean };
+      mailboxReceipt: { confirmed: boolean; verifiableByServer: boolean };
+    };
+    assert.equal(storageFailProof.frontendConfirmation.issuedByServer, false);
+    assert.equal(storageFailProof.frontendConfirmation.allowedAfterServerConfirmation, false);
+    assert.equal(storageFailProof.durableRecording.confirmed, false);
+    assert.equal(storageFailProof.providerAcceptance.attempted, false);
+    assert.equal(storageFailProof.providerAcceptance.confirmed, false);
+    assert.equal(storageFailProof.mailboxReceipt.confirmed, false);
+    assert.equal(storageFailProof.mailboxReceipt.verifiableByServer, false);
     assert.equal(getTestCapturedEmails().length, 0, 'Storage unavailability must not send email');
 
     // 5c. Spam & abuse protections: honeypot, URL stuffing, and burst rate limit
