@@ -95,6 +95,13 @@ function startMockRedisRestServer() {
       arr.unshift(val);
       lists.set(key, arr);
       result = arr.length;
+    } else if (op === 'LREM') {
+      const key = String(cmd[1]);
+      const val = String(cmd[3]);
+      const arr = lists.get(key) ?? [];
+      const filtered = arr.filter((x) => x !== val);
+      lists.set(key, filtered);
+      result = arr.length - filtered.length;
     } else if (op === 'LTRIM') {
       const key = String(cmd[1]);
       const start = Number(cmd[2]);
@@ -206,7 +213,7 @@ async function main() {
       sendRfqEmail,
     } = await import('../api/_rfqEmail.js');
     const { processRfqSubmission } = await import('../api/_rfqCore.js');
-    const { findRfqByIdempotencyKey } = await import('../api/_rfqStore.js');
+    const { findRfqByIdempotencyKey, readAllRfqEntries } = await import('../api/_rfqStore.js');
     const { createApiApp } = await import('../server.js');
     const vercelHandlerModule = await import('../api/rfq.js');
     const vercelHandler = vercelHandlerModule.default;
@@ -336,13 +343,74 @@ async function main() {
     assert.equal(raceEvidence.storedRecordCount, 1);
     assert.equal(raceEvidence.providerSendCount, 1);
 
-    // 2f. Verify test-evidence endpoint returns 404 when test mode is turned off
+    // 2f. Safe test-mode-only duplicate replay check endpoint (bypasses production mailers)
+    const unauthReplayCheck = await fetch(`${baseUrl}/api/rfq/test-evidence/replay-check`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ storefrontId: 'astrateq' }),
+    });
+    assert.equal(unauthReplayCheck.status, 401);
+
+    const replayCheckRes = await fetch(`${baseUrl}/api/rfq/test-evidence/replay-check`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${testAdminToken}`,
+      },
+      body: JSON.stringify({ storefrontId: 'astrateq' }),
+    });
+    assert.equal(replayCheckRes.status, 200);
+    const replayCheckJson = (await replayCheckRes.json()) as {
+      ok: boolean;
+      testMode: boolean;
+      secretsRedacted: boolean;
+      productionEmailBypassed: boolean;
+      storedRecordCount: number;
+      providerSendCount: number;
+      initialHttpStatus: number;
+      replayHttpStatus: number;
+      replayCode: string;
+      replayReturnedOriginalReference: boolean;
+      conflictHttpStatus: number;
+      conflictCode: string;
+      payloadHash: string;
+      providerMessageId: string;
+      quoteId: string;
+      createdAt: string;
+    };
+    assert.equal(replayCheckJson.ok, true);
+    assert.equal(replayCheckJson.testMode, true);
+    assert.equal(replayCheckJson.secretsRedacted, true);
+    assert.equal(replayCheckJson.productionEmailBypassed, true);
+    assert.equal(replayCheckJson.storedRecordCount, 1);
+    assert.equal(replayCheckJson.providerSendCount, 1);
+    assert.equal(replayCheckJson.initialHttpStatus, 201);
+    assert.equal(replayCheckJson.replayHttpStatus, 200);
+    assert.equal(replayCheckJson.replayCode, 'DUPLICATE_REPLAY');
+    assert.equal(replayCheckJson.replayReturnedOriginalReference, true);
+    assert.equal(replayCheckJson.conflictHttpStatus, 409);
+    assert.equal(replayCheckJson.conflictCode, 'IDEMPOTENCY_CONFLICT');
+    assert.ok(replayCheckJson.payloadHash.length > 0);
+    assert.ok(replayCheckJson.providerMessageId.length > 0);
+    assert.match(replayCheckJson.quoteId, /^RFQ-AST-\d{6}$/);
+    assert.ok(replayCheckJson.createdAt.length > 0);
+
+    // 2g. Verify test-evidence endpoints return 404 when test mode is turned off
     process.env.RFQ_TEST_MODE = 'false';
     process.env.NODE_ENV = 'production';
     const disabledEvidenceRes = await fetch(`${baseUrl}/api/rfq/test-evidence`, {
       headers: { Authorization: `Bearer ${testAdminToken}` },
     });
     assert.equal(disabledEvidenceRes.status, 404);
+    const disabledReplayCheckRes = await fetch(`${baseUrl}/api/rfq/test-evidence/replay-check`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${testAdminToken}`,
+      },
+      body: JSON.stringify({ storefrontId: 'astrateq' }),
+    });
+    assert.equal(disabledReplayCheckRes.status, 404);
     process.env.NODE_ENV = 'test';
     process.env.RFQ_TEST_MODE = 'true';
 
@@ -385,6 +453,8 @@ async function main() {
 
     const idempKeysInRedis = Array.from(mockRedis.kv.keys()).filter((k) => k.startsWith('rfq:idemp:'));
     assert.equal(idempKeysInRedis.length, 1);
+    const redisRecentEntries = await readAllRfqEntries();
+    assert.equal(redisRecentEntries.length, 1, 'Redis recent_ids must remain deduplicated to 1 record');
 
     // 4. Server-side validation & payload limit checks
     const validationCases: Array<{ name: string; body: Record<string, unknown>; expectedStatus: number }> = [
@@ -586,6 +656,7 @@ async function main() {
       body2,
       bodyConflict,
       evidenceJson,
+      replayCheckJson,
       raceBodyA,
       raceBodyB,
       vRes1,

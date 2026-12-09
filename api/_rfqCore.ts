@@ -72,6 +72,7 @@ export interface RfqProcessResult {
 export interface RfqSubmissionDeps {
   sendEmail?: (record: RfqEmailRecord, config: EmailRoutingConfig) => Promise<EmailDeliveryResult>;
   isSupplierPilotReady?: (storefrontId: SupplierStorefrontId) => boolean;
+  getEmailConfig?: (storefrontIdOrCode?: string) => EmailRoutingConfig;
 }
 
 function buildDeliveryProof(params: {
@@ -759,6 +760,12 @@ export async function processRfqSubmission(
               code: 'IDEMPOTENCY_CONFLICT' satisfies RfqOutcomeCode,
               error:
                 'This submission reference was already used for a different quotation request. Start a new quote to submit updated details.',
+              deliveryProof: buildDeliveryProof({
+                durableRecorded: false,
+                providerAttempted: false,
+                providerAccepted: false,
+                allowFrontendConfirmation: false,
+              }),
             },
           };
         }
@@ -814,7 +821,8 @@ export async function processRfqSubmission(
         persistedAt,
       };
 
-      const emailConfig = getEmailRoutingConfig(storefrontMeta.id);
+      const resolveEmailConfig = deps.getEmailConfig ?? getEmailRoutingConfig;
+      const emailConfig = resolveEmailConfig(storefrontMeta.id);
 
       if (!emailConfig.configured || !storageInfo.durable) {
         const internalReasons: string[] = [];

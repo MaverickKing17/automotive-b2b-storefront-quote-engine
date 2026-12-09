@@ -388,6 +388,7 @@ export async function saveRfqEntry(entry: PersistedRfqEntry): Promise<boolean> {
       'EX',
       DEFAULT_TTL_SECONDS,
     ]);
+    await execRedisCommand(['LREM', 'rfq:recent_ids', 0, entry.quoteId]).catch(() => undefined);
     await execRedisCommand(['LPUSH', 'rfq:recent_ids', entry.quoteId]).catch(() => undefined);
     await execRedisCommand(['LTRIM', 'rfq:recent_ids', 0, 199]).catch(() => undefined);
     return true;
@@ -421,8 +422,9 @@ export async function readAllRfqEntries(): Promise<PersistedRfqEntry[]> {
     if (!Array.isArray(ids) || ids.length === 0) {
       return [];
     }
+    const uniqueIds = Array.from(new Set(ids));
     const results: PersistedRfqEntry[] = [];
-    for (const id of ids) {
+    for (const id of uniqueIds) {
       const record = await findRfqByQuoteId(id).catch(() => null);
       if (record) results.push(record);
     }
