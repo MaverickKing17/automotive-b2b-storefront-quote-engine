@@ -352,6 +352,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
   const resolvedCatalogSubtitle = catalogSubtitle ?? activeStorefront.catalogSubtitle;
   const isAstrateq = storefrontId === 'astrateq';
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeTabIndex = Math.max(0, categories.indexOf(selectedCategory));
   const normalizedQuery = searchQuery.trim().toLowerCase();
 
   const filteredProducts = products.filter((p) => {
@@ -445,12 +446,14 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
               return (
                 <button
                   key={cat}
+                  id={`hardware-tab-${idx}`}
                   ref={(el) => {
                     tabRefs.current[idx] = el;
                   }}
                   type="button"
                   role="tab"
                   aria-selected={active}
+                  aria-controls="hardware-catalog-panel"
                   tabIndex={active ? 0 : -1}
                   onClick={() => onSelectCategory(cat)}
                   onKeyDown={(e) => {
@@ -509,6 +512,11 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
           )}
         </div>
 
+        <div
+          id="hardware-catalog-panel"
+          role="tabpanel"
+          aria-labelledby={`hardware-tab-${activeTabIndex}`}
+        >
         {filteredProducts.length === 0 ? (
           <div
             style={{
@@ -777,6 +785,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
             })}
           </div>
         )}
+        </div>
       </div>
     </section>
   );

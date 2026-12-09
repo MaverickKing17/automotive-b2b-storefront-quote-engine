@@ -296,6 +296,12 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
   const drawerDialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const drawerHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const drawerBodyRef = useRef<HTMLDivElement | null>(null);
+  const prevOpenRef = useRef(isOpen);
+  const prevViewKeyRef = useRef(
+    quoteState.submittedRecord ? 'submitted' : `step-${quoteState.currentStep}`
+  );
   const lineQtyRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const manualYearRef = useRef<HTMLSelectElement | null>(null);
   const manualMakeRef = useRef<HTMLSelectElement | null>(null);
@@ -388,6 +394,26 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
       setPendingFocus(null);
     }
   }, [isOpen, pendingFocus, quoteState.currentStep, showManualVehicleForm]);
+
+  useEffect(() => {
+    const viewKey = quoteState.submittedRecord
+      ? 'submitted'
+      : `step-${quoteState.currentStep}`;
+    const wasOpen = prevOpenRef.current;
+    const prevViewKey = prevViewKeyRef.current;
+    prevOpenRef.current = isOpen;
+    prevViewKeyRef.current = viewKey;
+
+    if (!isOpen || !wasOpen) return;
+    if (prevViewKey !== viewKey) {
+      if (drawerBodyRef.current) {
+        drawerBodyRef.current.scrollTop = 0;
+      }
+      if (!pendingFocus) {
+        drawerHeadingRef.current?.focus({ preventScroll: true });
+      }
+    }
+  }, [isOpen, quoteState.currentStep, quoteState.submittedRecord, pendingFocus]);
 
   if (!isOpen) return null;
 
@@ -948,7 +974,11 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
             >
               {submittedRecord ? `RFQ SUBMITTED · ${storefront.brandTitleMain}` : `${stepLabels[currentStep]} · ${storefront.brandTitleMain}`}
             </div>
-            <h2 className="font-display text-lg font-bold mt-0.5">
+            <h2
+              ref={drawerHeadingRef}
+              tabIndex={-1}
+              className="font-display text-lg font-bold mt-0.5 focus:outline-none"
+            >
               {submittedRecord ? 'Quote Confirmation' : stepTitles[currentStep]}
             </h2>
           </div>
@@ -1008,7 +1038,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         )}
 
         {/* Drawer Scrollable Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        <div ref={drawerBodyRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           {submittedRecord ? (
             (() => {
               const submittedContact =

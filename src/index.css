@@ -16,6 +16,7 @@
 
   html {
     scroll-behavior: smooth;
+    scroll-padding-top: 76px;
     background-color: #171A1D;
     color: #F2EFE9;
     font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
@@ -28,6 +29,18 @@
   .font-mono-tech {
     font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: #94A3B8;
+    opacity: 1;
+  }
+
+  [data-theme='light'] input::placeholder,
+  [data-theme='light'] textarea::placeholder {
+    color: #475569;
+    opacity: 1;
   }
 
   :focus-visible {

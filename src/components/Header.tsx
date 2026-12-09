@@ -24,6 +24,8 @@ export const Header: React.FC<HeaderProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const mobileMenuBtnRef = useRef<HTMLButtonElement | null>(null);
+  const desktopSearchRef = useRef<HTMLInputElement | null>(null);
+  const mobileSearchRef = useRef<HTMLInputElement | null>(null);
   const { theme } = storefront;
   const isAstrateq = storefront.id === 'astrateq';
   const supplierReadiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
@@ -154,6 +156,7 @@ export const Header: React.FC<HeaderProps> = ({
               aria-hidden="true"
             />
             <input
+              ref={desktopSearchRef}
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
@@ -169,7 +172,10 @@ export const Header: React.FC<HeaderProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => onSearchChange('')}
+                onClick={() => {
+                  onSearchChange('');
+                  desktopSearchRef.current?.focus();
+                }}
                 aria-label="Clear search"
                 style={{ color: theme.textMuted }}
                 className="absolute right-0 w-9 h-9 flex items-center justify-center rounded-full cursor-pointer"
@@ -261,6 +267,7 @@ export const Header: React.FC<HeaderProps> = ({
               aria-hidden="true"
             />
             <input
+              ref={mobileSearchRef}
               type="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
@@ -276,7 +283,10 @@ export const Header: React.FC<HeaderProps> = ({
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => onSearchChange('')}
+                onClick={() => {
+                  onSearchChange('');
+                  mobileSearchRef.current?.focus();
+                }}
                 aria-label="Clear mobile search"
                 style={{ color: theme.textMuted }}
                 className="absolute right-0.5 top-0.5 w-9 h-9 flex items-center justify-center rounded-full cursor-pointer"
