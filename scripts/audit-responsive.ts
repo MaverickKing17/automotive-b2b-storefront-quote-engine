@@ -252,7 +252,7 @@ async function auditViewport(browser: any, width: number, height: number) {
     defects.push(`Spec Assist post-submit overflow: ${JSON.stringify(specPostCheck)}`);
   }
 
-  // Test ProductSpecsModal & PolicyModal fit at this viewport
+  // Test ProductSpecsModal & PolicyModal fit, scrollability & controls at this viewport
   await page.locator('#hardware button', { hasText: /View specs & tiers/i }).first().click();
   await page.waitForSelector('[role="dialog"]');
   const specsModalCheck = await page.evaluate(() => {
@@ -262,20 +262,50 @@ async function auditViewport(browser: any, width: number, height: number) {
     const closeBtn = document.querySelector<HTMLElement>('[aria-label="Close specifications dialog"]');
     const r = dlg?.getBoundingClientRect();
     const cr = closeBtn?.getBoundingClientRect();
+
+    let afterScroll = 0;
+    const beforeScroll = dlg ? dlg.scrollTop : 0;
+    if (dlg) {
+      dlg.scrollTop = dlg.scrollHeight;
+      afterScroll = dlg.scrollTop;
+    }
+
+    const footerBtns = Array.from(dlg?.querySelectorAll<HTMLElement>('button') ?? []);
+    const actionBtn = footerBtns.find((b) => b.textContent?.includes('Request a Quote'));
+    const ar = actionBtn?.getBoundingClientRect();
+    const smallBtns = footerBtns
+      .filter((b) => {
+        const br = b.getBoundingClientRect();
+        return br.height > 0 && (br.height < 34 || br.width < 34);
+      })
+      .map((b) => `${b.textContent?.trim()}:${Math.round(b.getBoundingClientRect().width)}x${Math.round(b.getBoundingClientRect().height)}`);
+
+    if (dlg) dlg.scrollTop = 0;
+
     return {
       dlgRight: r ? Math.round(r.right) : null,
+      dlgBottom: r ? Math.round(r.bottom) : null,
       vw,
+      vh,
       scrollW: dlg?.scrollWidth ?? 0,
       clientW: dlg?.clientWidth ?? 0,
-      closeReachable: cr ? cr.top >= 0 && cr.right <= vw && cr.bottom <= vh : false,
+      scrollH: dlg?.scrollHeight ?? 0,
+      clientH: dlg?.clientHeight ?? 0,
+      canScroll: dlg ? (dlg.scrollHeight <= dlg.clientHeight || afterScroll > beforeScroll) : false,
+      closeReachable: cr ? cr.top >= 0 && cr.right <= vw + 1 && cr.bottom <= vh + 1 : false,
+      actionReachableAfterScroll: ar ? ar.top >= 0 && ar.right <= vw + 1 && ar.bottom <= vh + 1 : false,
+      smallBtns,
     };
   });
   if (
     specsModalCheck.scrollW > specsModalCheck.clientW + 2 ||
     (specsModalCheck.dlgRight ?? 0) > width + 2 ||
-    !specsModalCheck.closeReachable
+    !specsModalCheck.canScroll ||
+    !specsModalCheck.closeReachable ||
+    !specsModalCheck.actionReachableAfterScroll ||
+    specsModalCheck.smallBtns.length > 0
   ) {
-    defects.push(`Specs modal overflow/unreachable close: ${JSON.stringify(specsModalCheck)}`);
+    defects.push(`Specs modal responsive defect: ${JSON.stringify(specsModalCheck)}`);
   }
   await page.locator('[aria-label="Close specifications dialog"]').click();
 
@@ -285,22 +315,40 @@ async function auditViewport(browser: any, width: number, height: number) {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const dlg = document.querySelector<HTMLElement>('[role="dialog"] > div');
+    const body = dlg?.querySelector<HTMLElement>('.overflow-y-auto');
     const closeBtn = document.querySelector<HTMLElement>('[aria-label="Close policy dialog"]');
+    const footerCloseBtn = Array.from(dlg?.querySelectorAll<HTMLElement>('button') ?? []).find(
+      (b) => b.textContent?.trim() === 'Close'
+    );
     const r = dlg?.getBoundingClientRect();
     const cr = closeBtn?.getBoundingClientRect();
+    const fcr = footerCloseBtn?.getBoundingClientRect();
+    const beforeScroll = body ? body.scrollTop : 0;
+    if (body) body.scrollTop = body.scrollHeight;
+    const afterScroll = body ? body.scrollTop : 0;
+    if (body) body.scrollTop = 0;
+
     return {
       dlgRight: r ? Math.round(r.right) : null,
+      dlgBottom: r ? Math.round(r.bottom) : null,
+      vw,
+      vh,
       scrollW: dlg?.scrollWidth ?? 0,
       clientW: dlg?.clientWidth ?? 0,
-      closeReachable: cr ? cr.top >= 0 && cr.right <= vw && cr.bottom <= vh : false,
+      canScroll: body ? (body.scrollHeight <= body.clientHeight || afterScroll > beforeScroll) : false,
+      closeReachable: cr ? cr.top >= 0 && cr.right <= vw + 1 && cr.bottom <= vh + 1 : false,
+      footerCloseReachable: fcr ? fcr.top >= 0 && fcr.right <= vw + 1 && fcr.bottom <= vh + 1 : false,
     };
   });
   if (
     policyModalCheck.scrollW > policyModalCheck.clientW + 2 ||
     (policyModalCheck.dlgRight ?? 0) > width + 2 ||
-    !policyModalCheck.closeReachable
+    (policyModalCheck.dlgBottom ?? 0) > height + 2 ||
+    !policyModalCheck.canScroll ||
+    !policyModalCheck.closeReachable ||
+    !policyModalCheck.footerCloseReachable
   ) {
-    defects.push(`Policy modal overflow/unreachable close: ${JSON.stringify(policyModalCheck)}`);
+    defects.push(`Policy modal responsive defect: ${JSON.stringify(policyModalCheck)}`);
   }
   await page.locator('[aria-label="Close policy dialog"]').click();
 
@@ -316,11 +364,13 @@ async function auditViewport(browser: any, width: number, height: number) {
   await page.locator('[data-testid="add-to-quote-AST-104"]').click();
   await page.waitForSelector('[data-testid="quote-drawer"]');
 
-  // Exercise qty buttons (+ / - / input=50) & manual vehicle toggle
+  // Exercise qty buttons (+ / - / qty=0 invalid banner / input=50) & manual vehicle toggle
   await page.locator('[aria-label^="Increase quantity"]').first().click();
   const qtyAfterPlus = await page.locator('[data-testid="qty-input-AST-104"]').inputValue();
   await page.locator('[aria-label^="Decrease quantity"]').first().click();
   const qtyAfterMinus = await page.locator('[data-testid="qty-input-AST-104"]').inputValue();
+  await page.locator('[data-testid="qty-input-AST-104"]').fill('0');
+  const invalidQtyAlertVisible = await page.locator('[data-testid="line-qty-error-AST-104"]').isVisible();
   await page.locator('[data-testid="qty-input-AST-104"]').fill('50');
   await page.locator('[data-testid="toggle-manual-vehicle-btn"]').click();
   await page.waitForSelector('[data-testid="manual-vehicle-form"]');
@@ -333,6 +383,8 @@ async function auditViewport(browser: any, width: number, height: number) {
     const drawer = document.querySelector<HTMLElement>('[data-testid="quote-drawer"]');
     const panel = drawer?.firstElementChild as HTMLElement | null;
     const body = panel?.querySelector<HTMLElement>('.overflow-y-auto');
+    const footer = panel?.lastElementChild as HTMLElement | null;
+    const footerRect = footer?.getBoundingClientRect();
 
     // Step strip truncation check
     const stepTitles = Array.from(panel?.querySelectorAll<HTMLElement>('.grid.grid-cols-3 button > div:nth-child(2)') ?? []);
@@ -341,6 +393,27 @@ async function auditViewport(browser: any, width: number, height: number) {
       .map((el) => `${el.textContent?.trim()} (scrollW=${el.scrollWidth}>clientW=${el.clientWidth})`);
     if (truncatedSteps.length > 0) {
       issues.push(`Drawer step strip truncated: ${truncatedSteps.join('; ')}`);
+    }
+
+    // Check interactive controls inside Step 1 for minimum size
+    const step1Controls = Array.from(
+      panel?.querySelectorAll<HTMLElement>('button, input, select, textarea') ?? []
+    );
+    const smallStep1Controls: string[] = [];
+    for (const el of step1Controls) {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      if (el.closest('.hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.height < 34 || r.width < 34) {
+        smallStep1Controls.push(
+          `${el.tagName.toLowerCase()}(${(el.getAttribute('aria-label') || el.textContent || el.id || '').trim().slice(0, 24)}:${Math.round(r.width)}x${Math.round(r.height)})`
+        );
+      }
+    }
+    if (smallStep1Controls.length > 0) {
+      issues.push(`Drawer Step 1 small controls (<34px): ${smallStep1Controls.slice(0, 6).join(', ')}`);
     }
 
     // Check section headers inside Step 1 (Hardware Line Items / Vehicle Groups)
@@ -352,10 +425,19 @@ async function auditViewport(browser: any, width: number, height: number) {
       }
     }
 
-    // Check scrollability
+    // Check scrollability & whether footer covers bottom field (#deploy-equipment-notes) when scrolled to bottom
     const beforeScroll = body ? body.scrollTop : 0;
     if (body) body.scrollTop = body.scrollHeight;
     const afterScroll = body ? body.scrollTop : 0;
+
+    const notesEl = document.getElementById('deploy-equipment-notes');
+    const notesRect = notesEl?.getBoundingClientRect();
+    if (notesRect && footerRect && notesRect.bottom > footerRect.top + 1) {
+      issues.push(
+        `Drawer Step 1 bottom notes field covered by footer (${Math.round(notesRect.bottom)} > ${Math.round(footerRect.top)})`
+      );
+    }
+
     if (body) body.scrollTop = 0;
 
     if (body && body.scrollHeight > body.clientHeight && afterScroll <= beforeScroll) {
@@ -386,6 +468,9 @@ async function auditViewport(browser: any, width: number, height: number) {
         : null,
     };
   });
+  if (!invalidQtyAlertVisible) {
+    defects.push('Drawer Step 1 invalid quantity (0) error alert not visible');
+  }
   defects.push(...drawerStep1Check.issues);
 
   // Fill manual vehicle + complete vehicle groups & advance to Step 2
@@ -401,20 +486,50 @@ async function auditViewport(browser: any, width: number, height: number) {
   await page.locator('[data-testid="step1-continue-btn"]').click();
   await page.waitForSelector('[data-testid="drawer-step-2"]');
 
-  // Fill long realistic contact info
+  // Fill long realistic contact info + optional province/notes & verify scroll + footer non-occlusion
   await page.fill('#contact-full-name', 'Jordan Alvarez-Montgomery');
   await page.fill('#contact-company', 'Northern Corridor Fleet & Logistics Operations Ltd.');
   await page.fill('#contact-email', 'fleet.procurement.operations@northern-corridor-logistics.invalid');
   await page.fill('#contact-phone', '+1 (416) 555-0148 ext. 204');
+  await page.selectOption('#contact-region', { index: 1 });
+  await page.fill('#contact-project-notes', 'Multi-depot rollout across GTA and Ottawa facilities requiring staged delivery.');
+  await page.locator('#contact-project-notes').scrollIntoViewIfNeeded();
 
   const drawerStep2Check = await page.evaluate(() => {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const issues: string[] = [];
-    const body = document.querySelector<HTMLElement>('[data-testid="quote-drawer"] .overflow-y-auto');
+    const drawer = document.querySelector<HTMLElement>('[data-testid="quote-drawer"]');
+    const panel = drawer?.firstElementChild as HTMLElement | null;
+    const body = panel?.querySelector<HTMLElement>('.overflow-y-auto');
+    const footer = panel?.lastElementChild as HTMLElement | null;
+    const footerRect = footer?.getBoundingClientRect();
+
     if (body && body.scrollWidth > body.clientWidth + 2) {
       issues.push(`Drawer Step 2 horizontal overflow (${body.scrollWidth} > ${body.clientWidth})`);
     }
+    if (body) body.scrollTop = body.scrollHeight;
+    const notesEl = document.getElementById('contact-project-notes');
+    const notesRect = notesEl?.getBoundingClientRect();
+    if (notesRect && footerRect && notesRect.bottom > footerRect.top + 1) {
+      issues.push(
+        `Drawer Step 2 notes field covered by sticky footer (${Math.round(notesRect.bottom)} > ${Math.round(footerRect.top)})`
+      );
+    }
+
+    const step2Controls = Array.from(
+      panel?.querySelectorAll<HTMLElement>('button, input, select, textarea') ?? []
+    );
+    for (const el of step2Controls) {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden' || el.closest('.hidden')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.height < 34 || r.width < 34) {
+        issues.push(`Drawer Step 2 small control: ${el.id || el.textContent?.trim()} (${Math.round(r.width)}x${Math.round(r.height)})`);
+      }
+    }
+
     const backBtn = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="quote-drawer"] button')).find((b) =>
       b.textContent?.includes('Back to Deployment')
     );
@@ -440,15 +555,27 @@ async function auditViewport(browser: any, width: number, height: number) {
   await page.locator('[data-testid="step2-continue-btn"]').click();
   await page.waitForSelector('[data-testid="drawer-step-3"]');
 
-  // Audit Drawer Step 3 with long email & company
+  // Audit Drawer Step 3 with long email & company & scroll check
   const drawerStep3Check = await page.evaluate(() => {
     const vw = window.innerWidth;
     const vh = window.innerHeight;
     const issues: string[] = [];
-    const body = document.querySelector<HTMLElement>('[data-testid="quote-drawer"] .overflow-y-auto');
+    const drawer = document.querySelector<HTMLElement>('[data-testid="quote-drawer"]');
+    const panel = drawer?.firstElementChild as HTMLElement | null;
+    const body = panel?.querySelector<HTMLElement>('.overflow-y-auto');
+    const footer = panel?.lastElementChild as HTMLElement | null;
+    const footerRect = footer?.getBoundingClientRect();
+
     if (body && body.scrollWidth > body.clientWidth + 2) {
       issues.push(`Drawer Step 3 horizontal overflow (scrollW=${body.scrollWidth} > clientW=${body.clientWidth})`);
     }
+    const beforeScroll = body ? body.scrollTop : 0;
+    if (body) body.scrollTop = body.scrollHeight;
+    const afterScroll = body ? body.scrollTop : 0;
+    if (body && body.scrollHeight > body.clientHeight && afterScroll <= beforeScroll) {
+      issues.push('Drawer Step 3 body did not scroll');
+    }
+
     const step3Cards = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="drawer-step-3"] > div'));
     for (let idx = 0; idx < step3Cards.length; idx++) {
       const c = step3Cards[idx];
@@ -456,6 +583,12 @@ async function auditViewport(browser: any, width: number, height: number) {
         issues.push(`Drawer Step 3 card ${idx} horizontal overflow (${c.scrollWidth} > ${c.clientWidth})`);
       }
     }
+    const lastCard = step3Cards[step3Cards.length - 1];
+    const lastRect = lastCard?.getBoundingClientRect();
+    if (lastRect && footerRect && lastRect.bottom > footerRect.top + 1) {
+      issues.push(`Drawer Step 3 last card covered by footer (${Math.round(lastRect.bottom)} > ${Math.round(footerRect.top)})`);
+    }
+    if (body) body.scrollTop = 0;
 
     const editBtn = Array.from(document.querySelectorAll<HTMLElement>('[data-testid="quote-drawer"] button')).find((b) =>
       b.textContent?.includes('Edit Contact')
@@ -534,49 +667,154 @@ async function auditViewport(browser: any, width: number, height: number) {
   evidence.drawer = {
     qtyAfterPlus,
     qtyAfterMinus,
+    invalidQtyAlertVisible,
     step1: drawerStep1Check,
     step2: drawerStep2Check,
     step3: drawerStep3Check,
     confirmation: confirmCheck,
   };
 
-  // 5. Check other 3 storefronts at this width
+  // Close drawer cleanly via Return to showroom before checking mobile nav drawer & page controls
+  await page.locator('[data-testid="rfq-confirmation"] button', { hasText: 'Return to showroom' }).click();
+  await page.waitForSelector('[data-testid="quote-drawer"]', { state: 'hidden' });
+
+  // 4b. Check mobile nav drawer open/scroll/close at <= 768
+  if (width <= 768) {
+    const mobileToggle = page.locator('button[aria-controls="mobile-nav-drawer"]');
+    if ((await mobileToggle.count()) > 0 && (await mobileToggle.isVisible())) {
+      await mobileToggle.click();
+      await page.waitForSelector('#mobile-nav-drawer');
+      const mobileNavCheck = await page.evaluate(() => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const navDrawer = document.getElementById('mobile-nav-drawer');
+        const r = navDrawer?.getBoundingClientRect();
+        const links = Array.from(navDrawer?.querySelectorAll<HTMLElement>('a, button') ?? []);
+        const smallTargets = links
+          .filter((el) => el.getBoundingClientRect().height < 36)
+          .map((el) => `${el.textContent?.trim()}:${Math.round(el.getBoundingClientRect().height)}px`);
+        return {
+          right: r ? Math.round(r.right) : 0,
+          bottom: r ? Math.round(r.bottom) : 0,
+          vw,
+          vh,
+          scrollW: navDrawer?.scrollWidth ?? 0,
+          clientW: navDrawer?.clientWidth ?? 0,
+          smallTargets,
+        };
+      });
+      if (
+        mobileNavCheck.scrollW > mobileNavCheck.clientW + 2 ||
+        mobileNavCheck.right > width + 2 ||
+        mobileNavCheck.smallTargets.length > 0
+      ) {
+        defects.push(`Mobile nav drawer defect: ${JSON.stringify(mobileNavCheck)}`);
+      }
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('#mobile-nav-drawer', { state: 'hidden' });
+    }
+  }
+
+  // 4c. Check tap target heights & unreadable font sizes on key interactive controls and text
+  const uiSizingCheck = await page.evaluate(() => {
+    const smallInteractive: string[] = [];
+    const controls = Array.from(
+      document.querySelectorAll<HTMLElement>('nav a, nav button, header a, header button, #fitment button, #fitment select, #hardware button, #spec-assist button, #spec-assist input, #policies button, footer a, footer button')
+    );
+    for (const el of controls) {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.height < 34 || r.width < 34) {
+        smallInteractive.push(`${el.tagName.toLowerCase()}(${(el.getAttribute('aria-label') || el.textContent || '').trim().slice(0, 24)}:${Math.round(r.width)}x${Math.round(r.height)})`);
+      }
+    }
+
+    const tinyFonts: string[] = [];
+    const textEls = Array.from(document.querySelectorAll<HTMLElement>('main p, main dd, main dt, main li, main button, footer a, footer div'));
+    for (const el of textEls) {
+      const style = window.getComputedStyle(el);
+      if (style.display === 'none' || style.visibility === 'hidden') continue;
+      const px = parseFloat(style.fontSize || '16');
+      if (px < 10) {
+        tinyFonts.push(`${el.tagName.toLowerCase()}(${px}px:${(el.textContent || '').trim().slice(0, 20)})`);
+      }
+    }
+    return {
+      smallInteractiveCount: smallInteractive.length,
+      smallInteractiveSample: smallInteractive.slice(0, 8),
+      tinyFontCount: tinyFonts.length,
+      tinyFontSample: tinyFonts.slice(0, 5),
+    };
+  });
+  if (uiSizingCheck.smallInteractiveCount > 0) {
+    defects.push(`Small interactive targets (<34px): ${JSON.stringify(uiSizingCheck.smallInteractiveSample)}`);
+  }
+  if (uiSizingCheck.tinyFontCount > 0) {
+    defects.push(`Unreadable tiny fonts (<10px): ${JSON.stringify(uiSizingCheck.tinyFontSample)}`);
+  }
+
+  // 5. Check all 8 sections + interactive controls + Policies + Footer + Spec/Drawer on the other 3 storefronts at this exact width
   for (const store of ['northlink', 'voltdepot', 'truenorth'] as const) {
     await page.goto(`${URL}?store=${store}`, { waitUntil: 'networkidle' });
+    if (store === 'voltdepot') {
+      const findBtn = page.locator('#charging-finder button[type="submit"]');
+      if (await findBtn.count()) {
+        await findBtn.click();
+      }
+    }
     const storeCheck = await page.evaluate(() => {
       const vw = window.innerWidth;
       const docScrollW = document.documentElement.scrollWidth;
-      const header = document.querySelector<HTMLElement>('header');
-      const hero = document.querySelector<HTMLElement>('#top');
-      return {
-        vw,
-        docScrollW,
-        headerScrollW: header?.scrollWidth ?? 0,
-        headerClientW: header?.clientWidth ?? 0,
-        heroScrollW: hero?.scrollWidth ?? 0,
-        heroClientW: hero?.clientWidth ?? 0,
-      };
+      const bodyScrollW = document.body.scrollWidth;
+      const issues: string[] = [];
+      for (const sel of ['header', '#top', '#categories', '#hardware', '#process', '#spec-assist', '#policies', 'footer']) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (!el) {
+          issues.push(`Missing ${sel}`);
+          continue;
+        }
+        const r = el.getBoundingClientRect();
+        if (el.scrollWidth > el.clientWidth + 2 || r.right > vw + 2) {
+          issues.push(`${sel} overflow (${el.scrollWidth}>${el.clientWidth}, right=${Math.round(r.right)}>${vw})`);
+        }
+      }
+      const controls = Array.from(
+        document.querySelectorAll<HTMLElement>('nav a, nav button, header a, header button, #top button, #top a, #top select, #fitment button, #fitment select, #hardware button, #spec-assist button, #policies button, footer a, footer button')
+      );
+      for (const el of controls) {
+        const style = window.getComputedStyle(el);
+        if (style.display === 'none' || style.visibility === 'hidden') continue;
+        const r = el.getBoundingClientRect();
+        if (r.width === 0 || r.height === 0) continue;
+        if (r.height < 34 || r.width < 34) {
+          issues.push(`small(${(el.getAttribute('aria-label') || el.textContent || el.id || '').trim().slice(0, 20)}:${Math.round(r.width)}x${Math.round(r.height)})`);
+        }
+      }
+      return { vw, docScrollW, bodyScrollW, issues: issues.slice(0, 12) };
     });
-    if (
-      storeCheck.docScrollW > width ||
-      storeCheck.headerScrollW > storeCheck.headerClientW + 2 ||
-      storeCheck.heroScrollW > storeCheck.heroClientW + 2
-    ) {
-      defects.push(`Storefront "${store}" overflow: ${JSON.stringify(storeCheck)}`);
+    if (storeCheck.docScrollW > width || storeCheck.bodyScrollW > width || storeCheck.issues.length > 0) {
+      defects.push(`Storefront "${store}" responsive defects: ${JSON.stringify(storeCheck)}`);
     }
   }
 
   await context.close();
-  return { width, height, defects, evidence };
+  return { width, height, defects, evidence: { ...evidence, uiSizingCheck } };
 }
 
 async function main() {
   const browser = await chromium.launch({ headless: true });
+  let totalDefects = 0;
   try {
     for (const vp of WIDTHS) {
       const res = await auditViewport(browser, vp.width, vp.height);
+      totalDefects += res.defects.length;
       console.log(`=== WIDTH ${vp.width}x${vp.height} | defects=${res.defects.length} ===`);
       console.log(JSON.stringify(res));
+    }
+    if (totalDefects > 0) {
+      process.exitCode = 1;
     }
   } finally {
     await browser.close();
