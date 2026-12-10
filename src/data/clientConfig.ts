@@ -169,9 +169,9 @@ export const clientConfig = {
           'Sample matrix entry exists only for 2025 Rivian EDV 700 (Commercial EV). All other vehicles require supplier confirmation.',
       },
       description: 'Road-facing and driver-cabin event camera with cellular clip offload.',
-      imageUrl: '/src/assets/images/prod_ast104_dashcam_1796930525475.jpg',
+      imageUrl: '/src/assets/images/prod_ast104_dashcam_light_1796931463516.jpg',
       imageAlt:
-        'Studio product photo of AST-104 sample dual-lens fleet dashcam in a low-profile matte black housing with windshield adhesive mount, dark optical lenses, and tucked power cable on a dark graphite surface.',
+        'Bright studio photograph of AST-104 sample dual-lens AI fleet dashcam mounted at a three-quarter angle showing front and cabin optical lenses against a softly blurred daylight truck cab and fleet depot background.',
       specs: {
         power: '12V/24V',
         interface: '4G LTE · Wi-Fi',
@@ -224,9 +224,9 @@ export const clientConfig = {
           'No vehicles are pre-verified for AST-208 in the published sample matrix; supplier confirmation is required.',
       },
       description: 'Commercial vehicle bus bridge for ELD compliance, fault telemetry, and GPS tracking.',
-      imageUrl: '/src/assets/images/prod_ast208_gateway_1796930525627.jpg',
+      imageUrl: '/src/assets/images/prod_ast208_gateway_light_1796931463894.jpg',
       imageAlt:
-        'Studio product photo of AST-208 sample rugged telematics gateway module in a matte black enclosure with mounting flanges and side-mounted circular J1939 and OBD-II connector ports on a dark graphite surface.',
+        'Bright technical studio photograph of AST-208 sample rugged telematics gateway module at a three-quarter angle showing circular J1939 and OBD-II connector ports and a tidy braided pigtail harness on a light-grey surface.',
       specs: {
         power: '9–32V DC',
         interface: 'OBD-II / J1939',
@@ -279,9 +279,9 @@ export const clientConfig = {
           'No vehicles are pre-verified for AST-316 in the published sample matrix; supplier confirmation is required.',
       },
       description: 'Side-zone blind-spot detection retrofit kit engineered for commercial chassis.',
-      imageUrl: '/src/assets/images/prod_ast316_radar_1796930526146.jpg',
+      imageUrl: '/src/assets/images/prod_ast316_radar_light_1796931463936.jpg',
       imageAlt:
-        'Studio product photo of AST-316 sample blind-spot radar retrofit kit showing two matched matte black radar sensor modules, two L-shaped mounting brackets, and two neatly coiled sealed connector harnesses on a dark graphite surface.',
+        'Bright studio photograph of AST-316 sample blind-spot radar retrofit kit with two radar modules, two brushed steel slotted mounting brackets, and two coiled sealed harnesses against a softly blurred daylight fleet workshop background.',
       specs: {
         power: '12V/24V',
         interface: 'CAN · discrete I/O',
@@ -335,9 +335,9 @@ export const clientConfig = {
           'AST-422 is a stationary EV depot charger controller and is not compatible with in-vehicle chassis mounting.',
       },
       description: 'Depot charging controller with OCPP 1.6 session telemetry and wired Ethernet uplink.',
-      imageUrl: '/src/assets/images/prod_ast422_controller_1796930526870.jpg',
+      imageUrl: '/src/assets/images/prod_ast422_controller_light_1796931464911.jpg',
       imageAlt:
-        'Studio product photo of AST-422 sample EV fleet depot charger controller in a wall-mounted dark charcoal metal enclosure with a small cyan status window and two bottom waterproof cable glands on a dark graphite surface.',
+        'Bright depot photograph of AST-422 sample EV fleet charger controller mounted on a white architectural column with a clean cyan status display and bottom waterproof cable glands against a softly blurred daylight EV depot.',
       specs: {
         power: 'wide-range DC',
         interface: 'OCPP 1.6 · Ethernet',
@@ -389,9 +389,9 @@ export const clientConfig = {
           'No vehicles are pre-verified for AST-537 in the published sample matrix; supplier confirmation is required.',
       },
       description: 'In-cab driver attentiveness and drowsiness alert sensor with CAN bus output.',
-      imageUrl: '/src/assets/images/prod_ast537_sensor_1796930529258.jpg',
+      imageUrl: '/src/assets/images/prod_ast537_sensor_light_1796931465319.jpg',
       imageAlt:
-        'Studio product photo of AST-537 sample in-cab driver-fatigue sensor bar on a compact swivel pedestal mount with a smoked-glass bezel housing two dark infrared optical sensors on a dark graphite surface.',
+        'Bright studio photograph of AST-537 sample slim horizontal in-cab driver-fatigue sensor bar on an articulated pedestal mount showing dual infrared optical lenses against a softly blurred daylight truck cab interior.',
       specs: {
         power: '12V/24V',
         interface: 'CAN · USB-C',
@@ -443,9 +443,9 @@ export const clientConfig = {
           'Sample matrix entry exists only for 2025 Rivian EDV 700 (Commercial EV). All other vehicles require supplier pinout confirmation.',
       },
       description: 'Sealed vehicle power and diagnostic interconnect harness bundle for fleet retrofits.',
-      imageUrl: '/src/assets/images/prod_ast640_harness_1796930528318.jpg',
+      imageUrl: '/src/assets/images/prod_ast640_harness_light_1796931465881.jpg',
       imageAlt:
-        'Studio product photo of AST-640 sample heavy-duty automotive wiring harness cleanly coiled in matte black braided sleeving with sealed multi-pin J1939 and OBD-II connectors on a dark graphite surface.',
+        'Bright technical studio photograph of AST-640 sample heavy-duty automotive wiring harness with braided black loom sleeving and foregrounded multi-pin Deutsch, circular J1939, and OBD-II connectors against a softly blurred daylight workshop.',
       specs: {
         power: '12V/24V rated',
         interface: 'J1939 · OBD-II',

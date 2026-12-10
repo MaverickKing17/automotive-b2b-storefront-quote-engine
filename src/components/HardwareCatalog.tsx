@@ -304,10 +304,10 @@ const ProductCardMedia: React.FC<{
   return (
     <div
       style={{
-        backgroundColor: isAstrateq ? '#12161E' : '#121519',
-        borderColor: isAstrateq ? 'transparent' : theme.border,
+        backgroundColor: isAstrateq ? '#EEF3F8' : theme.isLight ? '#F1F5F9' : '#121519',
+        borderColor: isAstrateq ? '#E2E8F0' : theme.border,
       }}
-      className={`relative aspect-[4/3] w-full overflow-hidden ${isAstrateq ? '' : 'border-b'}`}
+      className="relative aspect-[4/3] w-full overflow-hidden border-b"
     >
       <img
         src={product.imageUrl}
@@ -318,26 +318,17 @@ const ProductCardMedia: React.FC<{
         onError={() => setImgFailed(true)}
         className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-300 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
       />
-      {isAstrateq && (
-        <div
-          aria-hidden="true"
-          style={{
-            background: `linear-gradient(to bottom, rgba(15, 22, 34, 0.14) 0%, rgba(15, 22, 34, 0) 24%, rgba(15, 22, 34, 0) 68%, rgba(15, 22, 34, 0.6) 88%, ${theme.bgSurface} 100%)`,
-          }}
-          className="pointer-events-none absolute inset-0"
-        />
-      )}
       <span
         style={{
-          backgroundColor: theme.isLight
-            ? 'rgba(255, 255, 255, 0.92)'
-            : isAstrateq
-              ? 'rgba(11, 16, 26, 0.72)'
+          backgroundColor: isAstrateq
+            ? 'rgba(255, 255, 255, 0.94)'
+            : theme.isLight
+              ? 'rgba(255, 255, 255, 0.92)'
               : 'rgba(20, 23, 26, 0.88)',
-          borderColor: isAstrateq ? 'rgba(148, 163, 184, 0.22)' : theme.border,
-          color: isAstrateq ? '#CBD5E1' : theme.textPrimary,
+          borderColor: isAstrateq ? '#CBD5E1' : theme.border,
+          color: isAstrateq ? '#0F172A' : theme.textPrimary,
         }}
-        className="absolute top-3 left-3 rounded-sm text-[11px] font-mono-tech font-medium tracking-wider border px-2 py-0.5 backdrop-blur-[2px]"
+        className="absolute top-3 left-3 rounded-sm text-[11px] font-mono-tech font-semibold tracking-wider border px-2 py-0.5 shadow-xs backdrop-blur-[2px]"
       >
         {product.sku}
       </span>
@@ -414,12 +405,55 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
     return { lineItem, qtyInQuote, isInvalidQty };
   };
 
+  const catalogSurface = isAstrateq
+    ? {
+        sectionBg: '#F8FAFC',
+        sectionBorder: '#E2E8F0',
+        kicker: '#0369A1',
+        heading: '#0F172A',
+        subtitle: '#475569',
+        demoBg: '#FFFBEB',
+        demoBorder: '#F59E0B',
+        demoText: '#92400E',
+        tabActiveBg: '#FFFFFF',
+        tabActiveBorder: '#0284C7',
+        tabActiveText: '#0369A1',
+        tabInactiveBg: '#FFFFFF',
+        tabInactiveBorder: '#CBD5E1',
+        tabInactiveText: '#334155',
+        cardBg: '#FFFFFF',
+        cardBorder: '#E2E8F0',
+        skuText: '#0369A1',
+        categoryText: '#475569',
+        cardTitle: '#0F172A',
+        clarificationBg: '#F0F9FF',
+        clarificationBorder: '#0284C7',
+        clarificationText: '#0C4A6E',
+        bodyText: '#334155',
+        specLabel: '#475569',
+        specValue: '#0F172A',
+        fitmentVerified: '#0E7490',
+        fitmentMixedVerified: '#0369A1',
+        fitmentWarn: '#92400E',
+        fitmentBad: '#B91C1C',
+        fitmentNeutral: '#334155',
+        fitmentNeutralIcon: '#475569',
+        accessoryValue: '#1E293B',
+        supplierValue: '#475569',
+        priceText: '#0F172A',
+        noteText: '#475569',
+        ctaBg: '#0369A1',
+        ctaText: '#FFFFFF',
+        secondaryBtnText: '#334155',
+      }
+    : null;
+
   return (
     <section
       id="hardware"
       style={{
-        backgroundColor: theme.bgCanvas,
-        borderColor: theme.border,
+        backgroundColor: catalogSurface ? catalogSurface.sectionBg : theme.bgCanvas,
+        borderColor: catalogSurface ? catalogSurface.sectionBorder : theme.border,
       }}
       className="border-b scroll-mt-16"
     >
@@ -427,28 +461,37 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
         <div className="flex flex-wrap items-end justify-between gap-4 mb-6">
           <div>
             <p
-              style={{ color: theme.isLight ? theme.accentPrimary : theme.accentInfo }}
-              className="text-xs font-mono-tech uppercase tracking-[0.16em]"
+              style={{
+                color: catalogSurface
+                  ? catalogSurface.kicker
+                  : theme.isLight
+                    ? theme.accentPrimary
+                    : theme.accentInfo,
+              }}
+              className="text-xs font-mono-tech uppercase tracking-[0.16em] font-semibold"
             >
               {catalogKicker}
             </p>
             <h2
-              style={{ color: theme.textPrimary }}
+              style={{ color: catalogSurface ? catalogSurface.heading : theme.textPrimary }}
               className="font-display text-2xl sm:text-3xl font-bold mt-1"
             >
               {catalogTitle}
             </h2>
-            <p style={{ color: theme.textSecondary }} className="mt-2 text-sm">
+            <p
+              style={{ color: catalogSurface ? catalogSurface.subtitle : theme.textSecondary }}
+              className="mt-2 text-sm"
+            >
               {resolvedCatalogSubtitle}
             </p>
           </div>
           <span
             style={{
-              backgroundColor: theme.badgeWarnBg,
-              borderColor: theme.badgeWarnBorder,
-              color: theme.badgeWarnText,
+              backgroundColor: catalogSurface ? catalogSurface.demoBg : theme.badgeWarnBg,
+              borderColor: catalogSurface ? catalogSurface.demoBorder : theme.badgeWarnBorder,
+              color: catalogSurface ? catalogSurface.demoText : theme.badgeWarnText,
             }}
-            className="border px-3 py-1.5 text-xs font-mono-tech break-words"
+            className="rounded-sm border px-3 py-1.5 text-xs font-mono-tech font-medium break-words"
           >
             {resolvedDemoNote}
           </span>
@@ -456,7 +499,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
 
         {/* Category Filter Tabs */}
         <div
-          style={{ borderColor: theme.border }}
+          style={{ borderColor: catalogSurface ? catalogSurface.sectionBorder : theme.border }}
           className="flex flex-wrap items-center justify-between gap-3 border-b pb-4 mb-8"
         >
           <div
@@ -466,7 +509,11 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
           >
             {categories.map((cat, idx) => {
               const active = selectedCategory === cat;
-              const activeAccent = theme.isLight ? theme.accentPrimary : theme.accentInfo;
+              const activeAccent = catalogSurface
+                ? catalogSurface.tabActiveText
+                : theme.isLight
+                  ? theme.accentPrimary
+                  : theme.accentInfo;
               return (
                 <button
                   key={cat}
@@ -498,19 +545,33 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                     }
                   }}
                   style={
-                    active
-                      ? {
-                          backgroundColor: theme.bgElevated,
-                          color: activeAccent,
-                          borderColor: `${activeAccent}88`,
-                        }
-                      : {
-                          backgroundColor: 'transparent',
-                          color: theme.textSecondary,
-                          borderColor: theme.border,
-                        }
+                    catalogSurface
+                      ? active
+                        ? {
+                            backgroundColor: catalogSurface.tabActiveBg,
+                            color: catalogSurface.tabActiveText,
+                            borderColor: catalogSurface.tabActiveBorder,
+                          }
+                        : {
+                            backgroundColor: catalogSurface.tabInactiveBg,
+                            color: catalogSurface.tabInactiveText,
+                            borderColor: catalogSurface.tabInactiveBorder,
+                          }
+                      : active
+                        ? {
+                            backgroundColor: theme.bgElevated,
+                            color: activeAccent,
+                            borderColor: `${activeAccent}88`,
+                          }
+                        : {
+                            backgroundColor: 'transparent',
+                            color: theme.textSecondary,
+                            borderColor: theme.border,
+                          }
                   }
-                  className="rounded-xs border px-3.5 py-2.5 min-h-[36px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  className={`rounded-sm border px-3.5 py-2.5 min-h-[36px] text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                    catalogSurface && active ? 'shadow-xs font-semibold' : ''
+                  }`}
                 >
                   {cat}
                 </button>
@@ -520,14 +581,16 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
 
           {normalizedQuery && (
             <div className="flex items-center gap-2 text-xs font-mono-tech">
-              <span style={{ color: theme.textSecondary }}>
+              <span style={{ color: catalogSurface ? catalogSurface.subtitle : theme.textSecondary }}>
                 Filter:{' '}
-                <span style={{ color: theme.accentInfo }}>&ldquo;{searchQuery}&rdquo;</span>
+                <span style={{ color: catalogSurface ? catalogSurface.kicker : theme.accentInfo }}>
+                  &ldquo;{searchQuery}&rdquo;
+                </span>
               </span>
               <button
                 type="button"
                 onClick={onClearSearch}
-                style={{ color: theme.textPrimary }}
+                style={{ color: catalogSurface ? catalogSurface.heading : theme.textPrimary }}
                 className="inline-flex items-center px-2 py-1.5 min-h-[36px] underline underline-offset-4 cursor-pointer"
               >
                 Clear
@@ -544,12 +607,15 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
         {filteredProducts.length === 0 ? (
           <div
             style={{
-              backgroundColor: theme.bgSurface,
-              borderColor: theme.border,
+              backgroundColor: catalogSurface ? catalogSurface.cardBg : theme.bgSurface,
+              borderColor: catalogSurface ? catalogSurface.cardBorder : theme.border,
             }}
-            className="border p-8 text-center space-y-3"
+            className="rounded-xl border p-8 text-center space-y-3 shadow-xs"
           >
-            <p style={{ color: theme.textSecondary }} className="text-sm">
+            <p
+              style={{ color: catalogSurface ? catalogSurface.bodyText : theme.textSecondary }}
+              className="text-sm"
+            >
               No hardware SKUs matched &ldquo;{searchQuery}&rdquo; in {selectedCategory}.
             </p>
             <button
@@ -559,10 +625,11 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                 onSelectCategory('All Hardware');
               }}
               style={{
-                borderColor: theme.borderStrong,
-                color: theme.textPrimary,
+                borderColor: catalogSurface ? '#CBD5E1' : theme.borderStrong,
+                color: catalogSurface ? catalogSurface.heading : theme.textPrimary,
+                backgroundColor: catalogSurface ? '#F8FAFC' : undefined,
               }}
-              className="rounded-xs border px-4 py-2 min-h-[36px] text-xs font-semibold cursor-pointer"
+              className="rounded-sm border px-4 py-2 min-h-[36px] text-xs font-semibold cursor-pointer"
             >
               Reset catalog filters
             </button>
@@ -583,12 +650,12 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                   key={product.sku}
                   data-testid={`product-card-${product.sku}`}
                   style={{
-                    backgroundColor: theme.bgSurface,
-                    borderColor: theme.border,
+                    backgroundColor: catalogSurface ? catalogSurface.cardBg : theme.bgSurface,
+                    borderColor: catalogSurface ? catalogSurface.cardBorder : theme.border,
                   }}
-                  className={`group min-w-0 flex flex-col rounded-xl overflow-hidden border transition-colors ${
+                  className={`group min-w-0 flex flex-col rounded-xl overflow-hidden border transition-all ${
                     isAstrateq
-                      ? 'hover:border-[#38BDF8]/35 hover:shadow-lg'
+                      ? 'shadow-[0_2px_10px_-2px_rgba(15,23,42,0.06),0_1px_3px_0_rgba(15,23,42,0.04)] hover:border-[#0284C7]/45 hover:shadow-[0_14px_28px_-8px_rgba(15,23,42,0.12),0_4px_10px_-3px_rgba(2,132,199,0.08)]'
                       : 'hover:border-[#22D3EE]/40 hover:shadow-lg'
                   }`}
                 >
@@ -597,18 +664,29 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                   <div className="flex flex-col flex-1 p-5 min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-mono-tech">
                       <span
-                        style={{ color: theme.isLight ? theme.accentPrimary : theme.accentInfo }}
+                        style={{
+                          color: catalogSurface
+                            ? catalogSurface.skuText
+                            : theme.isLight
+                              ? theme.accentPrimary
+                              : theme.accentInfo,
+                        }}
                         className="font-semibold"
                       >
                         {product.sku}
                       </span>
-                      <span style={{ color: theme.textMuted }} className="break-words">
+                      <span
+                        style={{
+                          color: catalogSurface ? catalogSurface.categoryText : theme.textMuted,
+                        }}
+                        className="break-words"
+                      >
                         {product.category}
                       </span>
                     </div>
 
                     <h3
-                      style={{ color: theme.textPrimary }}
+                      style={{ color: catalogSurface ? catalogSurface.cardTitle : theme.textPrimary }}
                       className="mt-2 font-display text-lg font-semibold leading-snug break-words"
                     >
                       {product.name}
@@ -617,18 +695,26 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                     {typeClarification && (
                       <p
                         style={{
-                          color: theme.accentInfo,
-                          borderColor: theme.border,
-                          backgroundColor: theme.bgElevated,
+                          color: catalogSurface
+                            ? catalogSurface.clarificationText
+                            : theme.accentInfo,
+                          borderColor: catalogSurface
+                            ? catalogSurface.clarificationBorder
+                            : theme.border,
+                          backgroundColor: catalogSurface
+                            ? catalogSurface.clarificationBg
+                            : theme.bgElevated,
                         }}
-                        className="mt-2 border-l-2 px-2.5 py-1 text-[11px] font-mono-tech leading-snug break-words"
+                        className="mt-2 rounded-r-sm border-l-2 px-2.5 py-1.5 text-[11px] font-mono-tech leading-snug break-words"
                       >
                         Type: {typeClarification}
                       </p>
                     )}
 
                     <p
-                      style={{ color: theme.textSecondary }}
+                      style={{
+                        color: catalogSurface ? catalogSurface.bodyText : theme.textSecondary,
+                      }}
                       className="mt-2 text-sm leading-relaxed break-words"
                     >
                       {product.description}
@@ -636,55 +722,67 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
 
                     {/* Spec Rows (Power / Interface / IP rating — unwrapped for full legibility) */}
                     <dl
-                      style={{ borderColor: theme.border }}
+                      style={{
+                        borderColor: catalogSurface ? catalogSurface.cardBorder : theme.border,
+                      }}
                       className="mt-4 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-y py-3 text-[11px] font-mono-tech"
                     >
                       <dt
-                        style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
+                        style={{
+                          color: catalogSurface ? catalogSurface.specLabel : theme.textMuted,
+                        }}
                         className="uppercase"
                       >
                         Power
                       </dt>
                       <dd
-                        style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
-                        className="min-w-0 break-words leading-snug"
+                        style={{
+                          color: catalogSurface ? catalogSurface.specValue : theme.textPrimary,
+                        }}
+                        className="min-w-0 break-words leading-snug font-medium"
                       >
                         {product.specs.power}
                       </dd>
 
                       <dt
-                        style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
+                        style={{
+                          color: catalogSurface ? catalogSurface.specLabel : theme.textMuted,
+                        }}
                         className="uppercase"
                       >
                         Interface
                       </dt>
                       <dd
-                        style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
-                        className="min-w-0 break-words leading-snug"
+                        style={{
+                          color: catalogSurface ? catalogSurface.specValue : theme.textPrimary,
+                        }}
+                        className="min-w-0 break-words leading-snug font-medium"
                       >
                         {product.specs.interface}
                       </dd>
 
                       <dt
-                        style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
+                        style={{
+                          color: catalogSurface ? catalogSurface.specLabel : theme.textMuted,
+                        }}
                         className="uppercase"
                       >
                         Rating
                       </dt>
                       <dd
-                        style={{ color: isAstrateq ? '#D6DDE5' : theme.textPrimary }}
-                        className="min-w-0 break-words leading-snug"
+                        style={{
+                          color: catalogSurface ? catalogSurface.specValue : theme.textPrimary,
+                        }}
+                        className="min-w-0 break-words leading-snug font-medium"
                       >
                         {product.specs.ipRating}
                       </dd>
                     </dl>
 
                     {/* Astrateq Procurement Info (Fitment, Accessory, Supplier) */}
-                    {isAstrateq && compat && (
-                      <dl
-                        className="mt-3 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[11px] font-mono-tech"
-                      >
-                        <dt style={{ color: '#A8B3BF' }} className="uppercase">
+                    {catalogSurface && compat && (
+                      <dl className="mt-3 grid grid-cols-[72px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[11px] font-mono-tech">
+                        <dt style={{ color: catalogSurface.specLabel }} className="uppercase">
                           Fitment
                         </dt>
                         <dd
@@ -693,16 +791,16 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                           style={{
                             color:
                               compat.tone === 'verified'
-                                ? theme.badgeVerifiedText
+                                ? catalogSurface.fitmentVerified
                                 : compat.tone === 'mixed'
                                   ? compat.hasVerified
-                                    ? theme.accentInfo
-                                    : theme.badgeWarnText
+                                    ? catalogSurface.fitmentMixedVerified
+                                    : catalogSurface.fitmentWarn
                                   : compat.tone === 'not-compatible'
-                                    ? '#F87171'
+                                    ? catalogSurface.fitmentBad
                                     : compat.tone === 'warning'
-                                      ? theme.badgeWarnText
-                                      : '#CBD5E1',
+                                      ? catalogSurface.fitmentWarn
+                                      : catalogSurface.fitmentNeutral,
                           }}
                           className="min-w-0 inline-flex items-start gap-1.5 font-semibold break-words leading-snug"
                         >
@@ -719,15 +817,22 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                               <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                             )
                           ) : (
-                            <Info className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#94A3B8]" aria-hidden="true" />
+                            <Info
+                              style={{ color: catalogSurface.fitmentNeutralIcon }}
+                              className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                              aria-hidden="true"
+                            />
                           )}
                           <span>{compat.label}</span>
                         </dd>
 
-                        <dt style={{ color: '#A8B3BF' }} className="uppercase">
+                        <dt style={{ color: catalogSurface.specLabel }} className="uppercase">
                           Accessory
                         </dt>
-                        <dd style={{ color: '#D6DDE5' }} className="min-w-0 break-words leading-snug">
+                        <dd
+                          style={{ color: catalogSurface.accessoryValue }}
+                          className="min-w-0 break-words leading-snug"
+                        >
                           {product.recommendedHarnessSku
                             ? `${product.recommendedHarnessSku} harness (optional)`
                             : meta.compatibilityProfile.deploymentEnvironment === 'accessory-harness'
@@ -737,10 +842,13 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                                 : 'None listed in demo'}
                         </dd>
 
-                        <dt style={{ color: '#A8B3BF' }} className="uppercase">
+                        <dt style={{ color: catalogSurface.specLabel }} className="uppercase">
                           Supplier
                         </dt>
-                        <dd style={{ color: '#A8B3BF' }} className="min-w-0 break-words leading-snug">
+                        <dd
+                          style={{ color: catalogSurface.supplierValue }}
+                          className="min-w-0 break-words leading-snug"
+                        >
                           {isControlledTest
                             ? 'Astrateq Test Supplier (prototype only) — not pilot-ready'
                             : 'Demo sample — supplier config pending.'}
@@ -752,7 +860,9 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                     <div className="mt-4 space-y-1">
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <div
-                          style={{ color: theme.textPrimary }}
+                          style={{
+                            color: catalogSurface ? catalogSurface.priceText : theme.textPrimary,
+                          }}
                           className="font-mono-tech text-base font-semibold"
                         >
                           From {formatCad(tier1Price, activeCurrency)} / {product.unitLabel}
@@ -761,11 +871,15 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                           <span
                             data-testid={`card-quote-qty-${product.sku}`}
                             style={{
-                              color: isInvalidQty
-                                ? theme.badgeWarnText
-                                : theme.isLight
-                                  ? theme.accentPrimary
-                                  : theme.accentInfo,
+                              color: catalogSurface
+                                ? isInvalidQty
+                                  ? catalogSurface.fitmentWarn
+                                  : catalogSurface.skuText
+                                : isInvalidQty
+                                  ? theme.badgeWarnText
+                                  : theme.isLight
+                                    ? theme.accentPrimary
+                                    : theme.accentInfo,
                             }}
                             className="text-xs font-mono-tech font-semibold break-words"
                           >
@@ -776,7 +890,9 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                         )}
                       </div>
                       <div
-                        style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
+                        style={{
+                          color: catalogSurface ? catalogSurface.noteText : theme.textMuted,
+                        }}
                         className="text-[11px] leading-snug break-words"
                       >
                         {isControlledTest
@@ -792,10 +908,14 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                         onClick={() => onAddToQuote(product.sku)}
                         data-testid={`add-to-quote-${product.sku}`}
                         style={{
-                          backgroundColor: theme.ctaBg,
-                          color: theme.ctaText,
+                          backgroundColor: catalogSurface ? catalogSurface.ctaBg : theme.ctaBg,
+                          color: catalogSurface ? catalogSurface.ctaText : theme.ctaText,
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 min-h-[36px] text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer whitespace-nowrap shrink-0"
+                        className={`inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[38px] text-xs font-semibold transition-opacity cursor-pointer whitespace-nowrap shrink-0 ${
+                          isAstrateq
+                            ? 'rounded-lg hover:bg-[#075985] shadow-xs'
+                            : 'rounded-full hover:opacity-90'
+                        }`}
                       >
                         <Plus className="w-4 h-4" aria-hidden="true" />
                         <span>{isAstrateq ? 'Request a Quote' : 'Add to quote'}</span>
@@ -804,8 +924,14 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                       <button
                         type="button"
                         onClick={() => onViewSpecs(product)}
-                        style={{ color: theme.textSecondary }}
-                        className="inline-flex items-center gap-1.5 py-2 min-h-[36px] text-xs font-medium hover:underline underline-offset-4 cursor-pointer whitespace-nowrap"
+                        style={{
+                          color: catalogSurface
+                            ? catalogSurface.secondaryBtnText
+                            : theme.textSecondary,
+                        }}
+                        className={`inline-flex items-center gap-1.5 py-2 min-h-[36px] text-xs font-medium hover:underline underline-offset-4 cursor-pointer whitespace-nowrap ${
+                          isAstrateq ? 'hover:text-[#0369A1]' : ''
+                        }`}
                       >
                         <FileText className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>View specs &amp; tiers</span>

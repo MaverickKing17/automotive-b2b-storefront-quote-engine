@@ -135,7 +135,7 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
             <div
               style={{
                 borderColor: theme.border,
-                backgroundColor: storefrontId === 'astrateq' ? '#12161E' : '#121519',
+                backgroundColor: storefrontId === 'astrateq' ? '#EEF3F8' : '#121519',
               }}
               className="sm:col-span-5 aspect-[4/3] rounded-lg border overflow-hidden"
             >
