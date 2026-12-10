@@ -416,6 +416,16 @@ async function auditViewport(browser: any, width: number, height: number) {
       issues.push(`Drawer Step 1 small controls (<34px): ${smallStep1Controls.slice(0, 6).join(', ')}`);
     }
 
+    const squishedStep1Svgs = Array.from(panel?.querySelectorAll<SVGElement>('svg') ?? [])
+      .filter((s) => {
+        const r = s.getBoundingClientRect();
+        return r.width > 0 && r.width < 11;
+      })
+      .map((s) => `${Math.round(s.getBoundingClientRect().width)}px`);
+    if (squishedStep1Svgs.length > 0) {
+      issues.push(`Drawer Step 1 squished SVG icons: ${squishedStep1Svgs.join(', ')}`);
+    }
+
     // Check section headers inside Step 1 (Hardware Line Items / Vehicle Groups)
     const step1 = panel?.querySelector<HTMLElement>('[data-testid="drawer-step-1"]');
     if (step1) {
@@ -473,7 +483,8 @@ async function auditViewport(browser: any, width: number, height: number) {
   }
   defects.push(...drawerStep1Check.issues);
 
-  // Fill manual vehicle + complete vehicle groups & advance to Step 2
+  // Fill manual vehicle + edit existing vehicle group count + complete vehicle groups & advance to Step 2
+  await page.locator('[data-testid="group-count-input-0"]').fill('4');
   await page.selectOption('[data-testid="manual-year-select"]', '2024');
   await page.selectOption('[data-testid="manual-make-select"]', 'Ford');
   await page.selectOption('[data-testid="manual-model-select"]', 'Transit 350');
@@ -486,14 +497,46 @@ async function auditViewport(browser: any, width: number, height: number) {
   await page.locator('[data-testid="step1-continue-btn"]').click();
   await page.waitForSelector('[data-testid="drawer-step-2"]');
 
-  // Fill long realistic contact info + optional province/notes & verify scroll + footer non-occlusion
+  // Fill long realistic contact info + optional province/notes & verify EVERY contact field is reachable & non-occluded
+  const contactFieldIds = [
+    'contact-full-name',
+    'contact-company',
+    'contact-email',
+    'contact-phone',
+    'contact-region',
+    'contact-project-notes',
+  ];
   await page.fill('#contact-full-name', 'Jordan Alvarez-Montgomery');
   await page.fill('#contact-company', 'Northern Corridor Fleet & Logistics Operations Ltd.');
   await page.fill('#contact-email', 'fleet.procurement.operations@northern-corridor-logistics.invalid');
   await page.fill('#contact-phone', '+1 (416) 555-0148 ext. 204');
   await page.selectOption('#contact-region', { index: 1 });
   await page.fill('#contact-project-notes', 'Multi-depot rollout across GTA and Ottawa facilities requiring staged delivery.');
-  await page.locator('#contact-project-notes').scrollIntoViewIfNeeded();
+
+  const contactReachability: Record<string, { top: number; bottom: number; occluded: boolean }> = {};
+  for (const fieldId of contactFieldIds) {
+    await page.locator(`#${fieldId}`).scrollIntoViewIfNeeded();
+    const res = await page.evaluate((id: string) => {
+      const panel = document.querySelector<HTMLElement>('[data-testid="quote-drawer"] > div');
+      const body = panel?.querySelector<HTMLElement>('.overflow-y-auto');
+      const footer = panel?.lastElementChild as HTMLElement | null;
+      const bodyRect = body?.getBoundingClientRect();
+      const footerRect = footer?.getBoundingClientRect();
+      const el = document.getElementById(id);
+      const r = el?.getBoundingClientRect();
+      const occludedTop = Boolean(r && bodyRect && r.top < bodyRect.top - 1);
+      const occludedBottom = Boolean(r && footerRect && r.bottom > footerRect.top + 1);
+      return {
+        top: r ? Math.round(r.top) : -1,
+        bottom: r ? Math.round(r.bottom) : -1,
+        occluded: !r || occludedTop || occludedBottom,
+      };
+    }, fieldId);
+    contactReachability[fieldId] = res;
+    if (res.occluded) {
+      defects.push(`Drawer Step 2 field #${fieldId} occluded by sticky header/footer (${JSON.stringify(res)})`);
+    }
+  }
 
   const drawerStep2Check = await page.evaluate(() => {
     const vw = window.innerWidth;
@@ -546,6 +589,8 @@ async function auditViewport(browser: any, width: number, height: number) {
       issues,
       scrollW: body?.scrollWidth ?? 0,
       clientW: body?.clientWidth ?? 0,
+      scrollH: body?.scrollHeight ?? 0,
+      clientH: body?.clientHeight ?? 0,
       backBtnBottom: bRect ? Math.round(bRect.bottom) : null,
       nextBtnBottom: nRect ? Math.round(nRect.bottom) : null,
     };
@@ -668,6 +713,7 @@ async function auditViewport(browser: any, width: number, height: number) {
     qtyAfterPlus,
     qtyAfterMinus,
     invalidQtyAlertVisible,
+    contactReachability,
     step1: drawerStep1Check,
     step2: drawerStep2Check,
     step3: drawerStep3Check,
@@ -755,7 +801,101 @@ async function auditViewport(browser: any, width: number, height: number) {
     defects.push(`Unreadable tiny fonts (<10px): ${JSON.stringify(uiSizingCheck.tinyFontSample)}`);
   }
 
-  // 5. Check all 8 sections + interactive controls + Policies + Footer + Spec/Drawer on the other 3 storefronts at this exact width
+  // 4d. Check Controlled Test Mode (?mode=controlled-test) at this exact width:
+  // switcher label, controlled test banner, policies, protected replay-check panel (if present), and confirmation
+  await page.route('**/api/rfq', async (route: any) => {
+    const reqBody = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        quoteId: 'RFQ-TEST-CT-8842',
+        persistedAt: '2026-12-10T10:30:00.000Z',
+        routingMode: 'controlled-test',
+        rfqMode: 'controlled-test',
+        supplierPilotReady: false,
+        emailDelivery: { configured: true, attempted: true, delivered: true },
+        deliveryProof: {
+          frontendConfirmation: { allowedAfterServerConfirmation: true },
+          durableRecording: { confirmed: true },
+          providerAcceptance: { attempted: true, confirmed: true },
+          mailboxReceipt: { status: 'pending-screenshot-verification' },
+        },
+        record: { payload: reqBody },
+      }),
+    });
+  });
+
+  await page.goto(`${URL}?mode=controlled-test`, { waitUntil: 'networkidle' });
+  const controlledTestPageCheck = await page.evaluate(() => {
+    const vw = window.innerWidth;
+    const docScrollW = document.documentElement.scrollWidth;
+    const bodyScrollW = document.body.scrollWidth;
+    const issues: string[] = [];
+    const nav = document.querySelector<HTMLElement>('nav[aria-label="Independent B2B storefront demonstrations"]');
+    if (nav && nav.scrollWidth > nav.clientWidth + 2) {
+      issues.push(`Controlled Test switcher nav overflow (${nav.scrollWidth} > ${nav.clientWidth})`);
+    }
+    const astSwitch = document.querySelector<HTMLElement>('[data-testid="switch-store-astrateq"]');
+    if (astSwitch) {
+      const r = astSwitch.getBoundingClientRect();
+      if (astSwitch.scrollWidth > astSwitch.clientWidth + 2 || r.right > vw + 1) {
+        issues.push(`Controlled Test switch pill overflow (scrollW=${astSwitch.scrollWidth}, clientW=${astSwitch.clientWidth}, right=${Math.round(r.right)}, vw=${vw})`);
+      }
+    }
+    const banner = document.querySelector<HTMLElement>('[data-testid="controlled-test-banner"]');
+    if (!banner) {
+      issues.push('Missing controlled-test-banner');
+    } else if (banner.scrollWidth > banner.clientWidth + 2 || banner.getBoundingClientRect().right > vw + 1) {
+      issues.push(`Controlled Test banner overflow (${banner.scrollWidth} > ${banner.clientWidth})`);
+    }
+    for (const sel of ['header', '#top', '#categories', '#hardware', '#process', '#spec-assist', '#policies', 'footer']) {
+      const el = document.querySelector<HTMLElement>(sel);
+      if (el && (el.scrollWidth > el.clientWidth + 2 || el.getBoundingClientRect().right > vw + 2)) {
+        issues.push(`Controlled Test ${sel} overflow (${el.scrollWidth} > ${el.clientWidth})`);
+      }
+    }
+    return { docScrollW, bodyScrollW, issues };
+  });
+  if (controlledTestPageCheck.docScrollW > width || controlledTestPageCheck.bodyScrollW > width || controlledTestPageCheck.issues.length > 0) {
+    defects.push(`Controlled Test responsive defects: ${JSON.stringify(controlledTestPageCheck)}`);
+  }
+
+  // Test Controlled Test RFQ confirmation evidence rows inside drawer
+  await page.locator('[data-testid="add-to-quote-AST-104"]').click();
+  await page.waitForSelector('[data-testid="quote-drawer"]');
+  await page.locator('[data-testid="step1-continue-btn"]').click();
+  await page.waitForSelector('[data-testid="drawer-step-2"]');
+  await page.fill('#contact-full-name', 'Dwayne Prototype Tester');
+  await page.fill('#contact-company', 'Astrateq Test Supplier');
+  await page.fill('#contact-email', 'prototype-owner@example.invalid');
+  await page.fill('#contact-phone', '+1 (416) 555-0199');
+  await page.locator('[data-testid="step2-continue-btn"]').click();
+  await page.waitForSelector('[data-testid="drawer-step-3"]');
+  await page.locator('[data-testid="submit-rfq-btn"]').click();
+  await page.waitForSelector('[data-testid="rfq-confirmation"]');
+
+  const controlledConfirmCheck = await page.evaluate(() => {
+    const body = document.querySelector<HTMLElement>('[data-testid="quote-drawer"] .overflow-y-auto');
+    const ev = document.querySelector<HTMLElement>('[data-testid="rfq-delivery-evidence"]');
+    const beforeScroll = body ? body.scrollTop : 0;
+    if (body) body.scrollTop = body.scrollHeight;
+    const afterScroll = body ? body.scrollTop : 0;
+    const issues: string[] = [];
+    if (body && body.scrollWidth > body.clientWidth + 2) {
+      issues.push(`Controlled Test confirmation overflow (${body.scrollWidth} > ${body.clientWidth})`);
+    }
+    if (ev && ev.scrollWidth > ev.clientWidth + 2) {
+      issues.push(`Controlled Test evidence box overflow (${ev.scrollWidth} > ${ev.clientWidth})`);
+    }
+    return { issues, scrollDelta: Math.round(afterScroll - beforeScroll) };
+  });
+  if (controlledConfirmCheck.issues.length > 0) {
+    defects.push(`Controlled Test confirmation defects: ${JSON.stringify(controlledConfirmCheck)}`);
+  }
+
+  // 5. Check all 8 sections + interactive controls + Policies + Footer on the other 3 storefronts at this exact width
   for (const store of ['northlink', 'voltdepot', 'truenorth'] as const) {
     await page.goto(`${URL}?store=${store}`, { waitUntil: 'networkidle' });
     if (store === 'voltdepot') {
@@ -800,7 +940,7 @@ async function auditViewport(browser: any, width: number, height: number) {
   }
 
   await context.close();
-  return { width, height, defects, evidence: { ...evidence, uiSizingCheck } };
+  return { width, height, defects, evidence: { ...evidence, controlledTestPageCheck, controlledConfirmCheck, uiSizingCheck } };
 }
 
 async function main() {

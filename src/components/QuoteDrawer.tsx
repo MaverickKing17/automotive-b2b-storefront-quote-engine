@@ -1049,7 +1049,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         )}
 
         {/* Drawer Scrollable Body */}
-        <div ref={drawerBodyRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
+        <div ref={drawerBodyRef} className="flex-1 overflow-y-auto p-4 pb-6 sm:p-6 sm:pb-8 space-y-6">
           {submittedRecord ? (
             (() => {
               const submittedContact =
@@ -1803,9 +1803,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                       borderColor: theme.badgeWarnBorder,
                                       color: theme.badgeWarnText,
                                     }}
-                                    className="inline-flex items-center gap-1.5 text-[11px] font-mono-tech border px-2.5 py-1"
+                                    className="inline-flex items-start gap-1.5 text-[11px] font-mono-tech border px-2.5 py-1"
                                   >
-                                    <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                                    <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                     <span>Fitment not checked — add your vehicle</span>
                                   </div>
                                 ) : (
@@ -1830,13 +1830,13 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                         <span style={{ color: theme.textPrimary }}>
                                           {group.year} {group.make} {group.model}
                                         </span>
-                                        <span className="inline-flex items-center gap-1 font-semibold">
+                                        <span className="inline-flex items-start gap-1 font-semibold">
                                           {evalResult.status === 'verified' ? (
-                                            <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                           ) : evalResult.status === 'not-compatible' ? (
-                                            <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                            <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                           ) : (
-                                            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                           )}
                                           <span>{evalResult.drawerBadgeText}</span>
                                         </span>
@@ -2325,9 +2325,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               className="border p-4 space-y-3"
                             >
                               <div className="flex items-start justify-between gap-3">
-                                <div className="flex items-center gap-2">
-                                  <Car style={{ color: infoColor }} className="w-4 h-4" aria-hidden="true" />
-                                  <div>
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Car style={{ color: infoColor }} className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                  <div className="min-w-0">
                                     <div className="text-sm font-semibold">
                                       {group.year} {group.make} {group.model}
                                     </div>
@@ -2395,14 +2395,14 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                                   borderColor: badge.border,
                                   color: badge.text,
                                 }}
-                                className="inline-flex items-center gap-1.5 text-xs font-mono-tech px-2.5 py-1 border"
+                                className="inline-flex items-start gap-1.5 text-xs font-mono-tech px-2.5 py-1 border"
                               >
                                 {evalResult.status === 'verified' ? (
-                                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                 ) : evalResult.status === 'requires-verification' ? (
-                                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                 ) : (
-                                  <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <HelpCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                 )}
                                 <span>{evalResult.drawerBadgeText}</span>
                               </div>
@@ -3021,7 +3021,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         }
                         placeholder="Specify custom mounting brackets, harness pinouts, telematics sensors, or multi-depot split requirements..."
                         style={inputStyle}
-                        className="w-full rounded-xs border px-3 py-2 text-xs leading-relaxed"
+                        className="w-full rounded-xs border px-3 py-2 text-xs leading-relaxed scroll-my-6"
                       />
                     </div>
                   </div>
@@ -3096,7 +3096,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                             ? theme.badgeWarnBorder
                             : theme.borderStrong,
                         }}
-                        className="w-full h-11 rounded-xs border px-3.5 text-sm"
+                        className="w-full h-11 rounded-xs border px-3.5 text-sm scroll-my-6"
                       />
                       {step2FieldErrors.fullName && (
                         <p
@@ -3138,7 +3138,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                             ? theme.badgeWarnBorder
                             : theme.borderStrong,
                         }}
-                        className="w-full h-11 rounded-xs border px-3.5 text-sm"
+                        className="w-full h-11 rounded-xs border px-3.5 text-sm scroll-my-6"
                       />
                       {step2FieldErrors.companyName && (
                         <p
@@ -3181,7 +3181,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               ? theme.badgeWarnBorder
                               : theme.borderStrong,
                           }}
-                          className="w-full h-11 rounded-xs border px-3.5 text-sm"
+                          className="w-full h-11 rounded-xs border px-3.5 text-sm scroll-my-6"
                         />
                         {step2FieldErrors.workEmail && (
                           <p
@@ -3223,7 +3223,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               ? theme.badgeWarnBorder
                               : theme.borderStrong,
                           }}
-                          className="w-full h-11 rounded-xs border px-3.5 text-sm"
+                          className="w-full h-11 rounded-xs border px-3.5 text-sm scroll-my-6"
                         />
                         {step2FieldErrors.phone && (
                           <p
@@ -3252,7 +3252,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         value={contact.provinceOrRegion ?? ''}
                         onChange={(e) => onUpdateContact({ provinceOrRegion: e.target.value })}
                         style={inputStyle}
-                        className="w-full h-11 rounded-xs border px-3.5 text-sm"
+                        className="w-full h-11 rounded-xs border px-3.5 text-sm scroll-my-6"
                       >
                         <option value="">Select province or region...</option>
                         {storefront.deploymentOptions.provincesAndRegions.map((reg) => (
@@ -3278,7 +3278,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         onChange={(e) => onUpdateContact({ projectNotes: e.target.value })}
                         placeholder="Delivery sites, fleet rollout windows, PO requirements, or installer coordination notes..."
                         style={inputStyle}
-                        className="w-full rounded-xs border px-3.5 py-2.5 text-sm leading-relaxed"
+                        className="w-full rounded-xs border px-3.5 py-2.5 text-sm leading-relaxed scroll-my-6"
                       />
                     </div>
                   </div>
@@ -3437,14 +3437,14 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                               </div>
                               <div
                                 style={{ color: badge.text }}
-                                className="inline-flex items-center gap-1.5 font-mono-tech text-[11px]"
+                                className="inline-flex items-start gap-1.5 font-mono-tech text-[11px]"
                               >
                                 {evalResult.status === 'verified' ? (
-                                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                 ) : evalResult.status === 'not-compatible' ? (
-                                  <XCircle className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                 ) : (
-                                  <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
                                 )}
                                 <span>{evalResult.drawerBadgeText}</span>
                               </div>
