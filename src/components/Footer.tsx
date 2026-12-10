@@ -8,12 +8,14 @@ interface FooterProps {
   storefront: StorefrontConfig;
   onOpenDrawer: () => void;
   onSelectStorefront: (id: StorefrontId) => void;
+  onEnterControlledTest?: () => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({
   storefront,
   onOpenDrawer,
   onSelectStorefront,
+  onEnterControlledTest,
 }) => {
   const { theme } = storefront;
   const readiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
@@ -143,6 +145,21 @@ export const Footer: React.FC<FooterProps> = ({
                 </a>
               );
             })}
+            {isAstrateq && !readiness.isControlledTest && !readiness.isPilotReady && onEnterControlledTest && (
+              <a
+                href="?mode=controlled-test"
+                data-testid="footer-controlled-test-link"
+                onClick={(e) => {
+                  e.preventDefault();
+                  onEnterControlledTest();
+                  scrollWindowToTop();
+                }}
+                style={{ color: theme.accentInfo }}
+                className="inline-flex items-center py-2 min-h-[40px] font-mono-tech font-medium hover:underline underline-offset-4"
+              >
+                Controlled Test Mode (Prototype Only)
+              </a>
+            )}
           </div>
         </div>
       </div>

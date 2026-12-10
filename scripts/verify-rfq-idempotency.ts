@@ -536,20 +536,67 @@ async function main() {
     assert.equal(getTestCapturedEmails().length, 1, 'Vercel replay-check must send 0 production/capture emails');
 
     process.env.VERCEL_ENV = 'production';
-    const vReplayProdBlocked = await invokeGetOrPost(
+    // Public demo mode replay check must remain blocked (404) in production
+    const vDemoProdBlocked = await invokeGetOrPost(
+      vercelReplayModule.default,
+      'POST',
+      '/api/rfq/test-evidence/replay-check',
+      `Bearer ${testAdminToken}`,
+      { storefrontId: 'astrateq' }
+    );
+    assert.equal(vDemoProdBlocked.status, 404);
+    const hProdDemo = await invokeGetOrPost(
+      vercelHealthModule.default,
+      'GET',
+      '/api/health?storefront=astrateq'
+    );
+    assert.equal(hProdDemo.json.replayCheckAvailable, false);
+
+    // Controlled test mode replay check works safely in production ONLY with valid Bearer token (sends 0 real emails)
+    const hProdCtrl = await invokeGetOrPost(
+      vercelHealthModule.default,
+      'GET',
+      '/api/health?storefront=astrateq&mode=controlled-test'
+    );
+    assert.equal(hProdCtrl.json.replayCheckAvailable, true);
+    const vCtrlProdUnauth = await invokeGetOrPost(
+      vercelReplayModule.default,
+      'POST',
+      '/api/rfq/test-evidence/replay-check',
+      undefined,
+      { storefrontId: 'astrateq', rfqMode: 'controlled-test' }
+    );
+    assert.equal(vCtrlProdUnauth.status, 401);
+    const vCtrlProdOk = await invokeGetOrPost(
       vercelReplayModule.default,
       'POST',
       '/api/rfq/test-evidence/replay-check',
       `Bearer ${testAdminToken}`,
       { storefrontId: 'astrateq', rfqMode: 'controlled-test' }
     );
-    assert.equal(vReplayProdBlocked.status, 404);
-    const hProdCtrl = await invokeGetOrPost(
+    assert.equal(vCtrlProdOk.status, 200);
+    assert.equal(vCtrlProdOk.json.ok, true);
+    assert.equal(vCtrlProdOk.json.productionEmailBypassed, true);
+    assert.equal(vCtrlProdOk.json.storedRecordCount, 1);
+    assert.equal(vCtrlProdOk.json.providerSendCount, 1);
+
+    // Without RFQ_ADMIN_TOKEN configured, controlled-test replay check returns 404 and replayCheckAvailable=false
+    delete process.env.RFQ_ADMIN_TOKEN;
+    const hProdCtrlNoToken = await invokeGetOrPost(
       vercelHealthModule.default,
       'GET',
       '/api/health?storefront=astrateq&mode=controlled-test'
     );
-    assert.equal(hProdCtrl.json.replayCheckAvailable, false);
+    assert.equal(hProdCtrlNoToken.json.replayCheckAvailable, false);
+    const vCtrlProdNoToken = await invokeGetOrPost(
+      vercelReplayModule.default,
+      'POST',
+      '/api/rfq/test-evidence/replay-check',
+      `Bearer ${testAdminToken}`,
+      { storefrontId: 'astrateq', rfqMode: 'controlled-test' }
+    );
+    assert.equal(vCtrlProdNoToken.status, 404);
+    process.env.RFQ_ADMIN_TOKEN = testAdminToken;
     process.env.VERCEL_ENV = 'preview';
 
     // 4. Server-side validation & payload limit checks

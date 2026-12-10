@@ -62,6 +62,7 @@ interface PoliciesSectionProps {
   };
   supplierConfig?: SupplierConfiguration;
   replayCheckAvailable?: boolean;
+  onEnterControlledTest?: () => void;
   onOpenPolicy: (policy: PolicyItem) => void;
   onOpenDrawer?: () => void;
 }
@@ -73,6 +74,7 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
   contactInfo,
   supplierConfig,
   replayCheckAvailable = false,
+  onEnterControlledTest,
   onOpenPolicy,
   onOpenDrawer,
 }) => {
@@ -586,6 +588,37 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                         </li>
                       ))}
                     </ul>
+
+                    {isAstrateq && !isControlledTest && onEnterControlledTest && (
+                      <div
+                        style={{ borderColor: theme.border }}
+                        className="pt-3 border-t flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                      >
+                        <p style={{ color: bodyTextColor }} className="text-xs leading-relaxed">
+                          Prototype testing access:{' '}
+                          <strong style={{ color: strongBodyColor }}>
+                            Astrateq Test Supplier (prototype only)
+                          </strong>{' '}
+                          runs isolated TEST RFQs without claiming supplier pilot readiness.
+                        </p>
+                        <a
+                          href="?mode=controlled-test"
+                          data-testid="enter-controlled-test-btn"
+                          onClick={(e) => {
+                            e.preventDefault();
+                            onEnterControlledTest();
+                          }}
+                          style={{
+                            borderColor: theme.borderStrong,
+                            backgroundColor: theme.bgSurface,
+                            color: theme.textPrimary,
+                          }}
+                          className="inline-flex items-center justify-center rounded-xs border px-3.5 py-2 min-h-[40px] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0 self-start sm:self-auto"
+                        >
+                          Open Controlled Test Mode
+                        </a>
+                      </div>
+                    )}
                   </>
                 )}
               </div>
@@ -793,6 +826,30 @@ export const PoliciesSection: React.FC<PoliciesSectionProps> = ({
                     </dl>
                   </div>
                 )}
+              </div>
+            )}
+
+            {isControlledTest && !replayCheckAvailable && (
+              <div
+                data-testid="replay-check-unavailable-notice"
+                style={{
+                  backgroundColor: theme.bgElevated,
+                  borderColor: theme.border,
+                }}
+                className="border p-4 sm:p-5 space-y-1.5"
+              >
+                <div
+                  style={{ color: infoColor }}
+                  className="text-xs font-mono-tech uppercase tracking-wider font-semibold"
+                >
+                  Protected Test-Mode Idempotency Replay Check
+                </div>
+                <p style={{ color: bodyTextColor }} className="text-xs leading-relaxed">
+                  Verifies durable deduplication and payload-conflict rejection using isolated test
+                  capture without sending any production email, and is unavailable in public demo
+                  mode. Waiting for a configured server access token and active durable storage
+                  before the check can be run here.
+                </p>
               </div>
             )}
           </div>

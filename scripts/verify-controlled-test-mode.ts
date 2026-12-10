@@ -390,6 +390,10 @@ async function verifyLiveServerAndBrowserModes() {
     });
     assert.equal(liveReplayOff.status, 404);
 
+    // Public demo mode exposes a clear non-pilot prototype access button/link on Astrateq
+    await page.locator('[data-testid="enter-controlled-test-btn"]').waitFor({ state: 'visible' });
+    await page.locator('[data-testid="footer-controlled-test-link"]').waitFor({ state: 'visible' });
+
     // Add item in Public Demo Mode to verify storage isolation later
     await page.locator('[data-testid="add-to-quote-AST-104"]').click();
     await page.locator('[data-testid="quote-drawer"]').waitFor({ state: 'visible' });
@@ -397,9 +401,12 @@ async function verifyLiveServerAndBrowserModes() {
     await page.locator('[data-testid="quote-drawer"]').waitFor({ state: 'hidden' });
     assert.equal((await page.locator('[data-testid="quote-line-item-count"]').innerText()).trim(), '1');
 
-    // B. Controlled Test Mode via `/?mode=controlled-test` (live dev without RFQ_TEST_MODE keeps replay check hidden)
-    await page.goto(`${LIVE_BASE_URL}/?mode=controlled-test`, { waitUntil: 'networkidle' });
+    // B. Enter Controlled Test Mode via the visible access button -> `/?mode=controlled-test`
+    await page.locator('[data-testid="enter-controlled-test-btn"]').click();
+    await page.waitForTimeout(150);
+    assert.equal(new URL(page.url()).searchParams.get('mode'), 'controlled-test');
     assert.equal(await page.locator('[data-testid="protected-replay-check-panel"]').count(), 0);
+    await page.locator('[data-testid="replay-check-unavailable-notice"]').waitFor({ state: 'visible' });
     const banner = page.locator('[data-testid="controlled-test-banner"]');
     await banner.waitFor({ state: 'visible' });
     const bannerText = await banner.innerText();

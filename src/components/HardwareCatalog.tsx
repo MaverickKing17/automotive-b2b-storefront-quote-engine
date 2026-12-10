@@ -293,7 +293,8 @@ function getProductTypeClarification(product: CatalogProduct): string | null {
 const ProductCardMedia: React.FC<{
   product: CatalogProduct;
   theme: StorefrontTheme;
-}> = ({ product, theme }) => {
+  isAstrateq: boolean;
+}> = ({ product, theme, isAstrateq }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   if (imgFailed || !product.imageUrl) {
@@ -302,25 +303,41 @@ const ProductCardMedia: React.FC<{
 
   return (
     <div
-      style={{ borderColor: theme.border }}
-      className="relative aspect-[4/3] w-full bg-[#121519] border-b overflow-hidden"
+      style={{
+        backgroundColor: isAstrateq ? '#12161E' : '#121519',
+        borderColor: isAstrateq ? 'transparent' : theme.border,
+      }}
+      className={`relative aspect-[4/3] w-full overflow-hidden ${isAstrateq ? '' : 'border-b'}`}
     >
       <img
         src={product.imageUrl}
-        alt={product.name}
+        alt={product.imageAlt ?? product.name}
         referrerPolicy="no-referrer"
         loading="lazy"
         decoding="async"
         onError={() => setImgFailed(true)}
-        className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+        className="w-full h-full object-cover object-center group-hover:scale-[1.02] transition-transform duration-300 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
       />
+      {isAstrateq && (
+        <div
+          aria-hidden="true"
+          style={{
+            background: `linear-gradient(to bottom, rgba(15, 22, 34, 0.14) 0%, rgba(15, 22, 34, 0) 24%, rgba(15, 22, 34, 0) 68%, rgba(15, 22, 34, 0.6) 88%, ${theme.bgSurface} 100%)`,
+          }}
+          className="pointer-events-none absolute inset-0"
+        />
+      )}
       <span
         style={{
-          backgroundColor: theme.isLight ? 'rgba(255,255,255,0.92)' : 'rgba(20,23,26,0.88)',
-          borderColor: theme.border,
-          color: theme.textPrimary,
+          backgroundColor: theme.isLight
+            ? 'rgba(255, 255, 255, 0.92)'
+            : isAstrateq
+              ? 'rgba(11, 16, 26, 0.72)'
+              : 'rgba(20, 23, 26, 0.88)',
+          borderColor: isAstrateq ? 'rgba(148, 163, 184, 0.22)' : theme.border,
+          color: isAstrateq ? '#CBD5E1' : theme.textPrimary,
         }}
-        className="absolute top-3 left-3 text-[10px] font-mono-tech tracking-wider border px-2 py-0.5"
+        className="absolute top-3 left-3 rounded-sm text-[11px] font-mono-tech font-medium tracking-wider border px-2 py-0.5 backdrop-blur-[2px]"
       >
         {product.sku}
       </span>
@@ -569,9 +586,13 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                     backgroundColor: theme.bgSurface,
                     borderColor: theme.border,
                   }}
-                  className="group min-w-0 flex flex-col rounded-xl overflow-hidden border transition-all hover:border-[#22D3EE]/40 hover:shadow-lg"
+                  className={`group min-w-0 flex flex-col rounded-xl overflow-hidden border transition-colors ${
+                    isAstrateq
+                      ? 'hover:border-[#38BDF8]/35 hover:shadow-lg'
+                      : 'hover:border-[#22D3EE]/40 hover:shadow-lg'
+                  }`}
                 >
-                  <ProductCardMedia product={product} theme={theme} />
+                  <ProductCardMedia product={product} theme={theme} isAstrateq={isAstrateq} />
 
                   <div className="flex flex-col flex-1 p-5 min-w-0">
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-mono-tech">

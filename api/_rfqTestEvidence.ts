@@ -131,7 +131,28 @@ export async function processProtectedReplayCheck(params: {
   authorizationHeader: string | string[] | undefined;
   rawBody: unknown;
 }): Promise<ProtectedResult> {
-  if (!isRfqTestModeEnabled()) {
+  const bodyObj =
+    typeof params.rawBody === 'object' && params.rawBody !== null
+      ? (params.rawBody as Record<string, unknown>)
+      : {};
+
+  const requestedId =
+    typeof bodyObj.storefrontId === 'string' &&
+    bodyObj.storefrontId.trim().toLowerCase() in STOREFRONTS
+      ? (bodyObj.storefrontId.trim().toLowerCase() as StorefrontId)
+      : 'astrateq';
+  const requestedMode =
+    typeof bodyObj.rfqMode === 'string' &&
+    bodyObj.rfqMode.trim().toLowerCase() === 'controlled-test' &&
+    requestedId === 'astrateq'
+      ? 'controlled-test'
+      : 'demo';
+
+  const hasAdminToken = Boolean(process.env.RFQ_ADMIN_TOKEN?.trim());
+  const allowControlledTestReplayInProd =
+    requestedMode === 'controlled-test' && hasAdminToken;
+
+  if (!isRfqTestModeEnabled() && !allowControlledTestReplayInProd) {
     return { httpStatus: 404, body: { error: 'Not found.' } };
   }
   const auth = isAuthorizedTestAdminHeader(params.authorizationHeader);
@@ -152,23 +173,6 @@ export async function processProtectedReplayCheck(params: {
       },
     };
   }
-
-  const bodyObj =
-    typeof params.rawBody === 'object' && params.rawBody !== null
-      ? (params.rawBody as Record<string, unknown>)
-      : {};
-
-  const requestedId =
-    typeof bodyObj.storefrontId === 'string' &&
-    bodyObj.storefrontId.trim().toLowerCase() in STOREFRONTS
-      ? (bodyObj.storefrontId.trim().toLowerCase() as StorefrontId)
-      : 'astrateq';
-  const requestedMode =
-    typeof bodyObj.rfqMode === 'string' &&
-    bodyObj.rfqMode.trim().toLowerCase() === 'controlled-test' &&
-    requestedId === 'astrateq'
-      ? 'controlled-test'
-      : 'demo';
 
   const sf = STOREFRONTS[requestedId];
   const firstSku = sf.products[0].sku;

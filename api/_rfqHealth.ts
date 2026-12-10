@@ -1,5 +1,4 @@
 import { getEmailRoutingConfig } from './_rfqEmail.js';
-import { isRfqTestModeEnabled } from './_rfqEmail.js';
 import { getStorageBackendInfo, readAllRfqEntries } from './_rfqStore.js';
 import {
   SUPPLIER_CONFIGS,
@@ -72,7 +71,7 @@ export async function processHealthRequest(query: {
 
   const replayCheckAvailable =
     isControlledTestActive &&
-    isRfqTestModeEnabled() &&
+    storageInfo.durable &&
     Boolean(process.env.RFQ_ADMIN_TOKEN?.trim());
 
   const storefrontsStatus = Object.fromEntries(

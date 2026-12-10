@@ -469,6 +469,28 @@ export default function App() {
     }
   };
 
+  const handleEnterControlledTest = () => {
+    loadedStorageKeyRef.current = getStorageKey('astrateq', true);
+    setStorefrontId('astrateq');
+    setModePreference('controlled-test');
+    setQuoteState(loadQuoteState('astrateq', true));
+    setSelectedCategory(STOREFRONTS.astrateq.defaultCategory);
+    setSearchQuery('');
+    setDrawerOpen(false);
+    setActiveSpecsProduct(null);
+    setActivePolicy(null);
+    setFitmentResetNonce((n) => n + 1);
+    try {
+      const url = new URL(window.location.href);
+      url.hash = '';
+      url.searchParams.delete('store');
+      url.searchParams.set('mode', 'controlled-test');
+      window.history.pushState({}, '', url.toString());
+    } catch {
+      // Ignore history API issues
+    }
+  };
+
   const handleAddProduct = (sku: string) => {
     const product = getProductBySkuForStorefront(storefrontId, sku);
     if (!product) return;
@@ -824,6 +846,11 @@ export default function App() {
           contactInfo={activeStorefront.contactInfo}
           supplierConfig={activeStorefront.supplierConfig}
           replayCheckAvailable={isControlledTestActive && serverReplayCheckAvailable}
+          onEnterControlledTest={
+            activeStorefront.id === 'astrateq' && !isControlledTestActive
+              ? handleEnterControlledTest
+              : undefined
+          }
           onOpenPolicy={setActivePolicy}
           onOpenDrawer={() => setDrawerOpen(true)}
         />
@@ -834,6 +861,11 @@ export default function App() {
         storefront={activeStorefront}
         onOpenDrawer={() => setDrawerOpen(true)}
         onSelectStorefront={handleSelectStorefront}
+        onEnterControlledTest={
+          activeStorefront.id === 'astrateq' && !isControlledTestActive
+            ? handleEnterControlledTest
+            : undefined
+        }
       />
 
       <Suspense fallback={null}>

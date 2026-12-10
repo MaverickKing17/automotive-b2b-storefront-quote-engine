@@ -133,15 +133,18 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
         <div className="p-4 sm:p-6 space-y-6">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-center">
             <div
-              style={{ borderColor: theme.border }}
-              className="sm:col-span-5 aspect-[4/3] border bg-[#121519] overflow-hidden"
+              style={{
+                borderColor: theme.border,
+                backgroundColor: storefrontId === 'astrateq' ? '#12161E' : '#121519',
+              }}
+              className="sm:col-span-5 aspect-[4/3] rounded-lg border overflow-hidden"
             >
               <img
                 src={product.imageUrl}
-                alt={product.name}
+                alt={product.imageAlt ?? product.name}
                 referrerPolicy="no-referrer"
                 decoding="async"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover object-center"
               />
             </div>
             <div className="sm:col-span-7 space-y-2.5">
