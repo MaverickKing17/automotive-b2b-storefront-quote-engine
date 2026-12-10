@@ -146,8 +146,9 @@ export const ProcessSection: React.FC<ProcessSectionProps> = ({
             style={{ color: theme.textMuted }}
             className="text-xs leading-relaxed break-words"
           >
-            Published CAD tiers represent sample demonstration pricing only — final pricing,
-            availability, and vehicle compatibility require supplier confirmation.
+            {supplierConfig?.configurationStatus === 'controlled-test'
+              ? 'Published CAD tiers are sample CAD tiers approved for prototype testing only — TEST RFQs only, no commercial order, no payment, no fulfilment.'
+              : 'Published CAD tiers represent sample demonstration pricing only — final pricing, availability, and vehicle compatibility require supplier confirmation.'}
           </p>
           <a
             href="#fitment"

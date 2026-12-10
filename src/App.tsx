@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type Dispatch, type SetStateAction } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import {
   getTierForQuantity,
   type CatalogProduct,
@@ -6,6 +6,7 @@ import {
 } from './data/clientConfig';
 import {
   getProductBySkuForStorefront,
+  getStorefrontForMode,
   STOREFRONTS,
   STOREFRONT_ORDER,
   type StorefrontId,
@@ -39,25 +40,37 @@ const QuoteDrawer = lazy(() =>
   import('./components/QuoteDrawer').then((m) => ({ default: m.QuoteDrawer }))
 );
 
-const getStorageKey = (storefrontId: StorefrontId) =>
+type StorefrontModePreference = 'auto' | 'demo' | 'controlled-test';
+
+const getStorageKey = (storefrontId: StorefrontId, controlledTestActive = false) =>
   storefrontId === 'astrateq'
-    ? 'astrateq_fleet_quote_v1'
+    ? controlledTestActive
+      ? 'astrateq_fleet_quote_v1_controlled_test'
+      : 'astrateq_fleet_quote_v1'
     : `astrateq_fleet_quote_v1_${storefrontId}`;
 
 const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,128}$/;
 
-function generateDraftIdempotencyKey(storefrontId: StorefrontId): string {
+function generateDraftIdempotencyKey(
+  storefrontId: StorefrontId,
+  controlledTestActive = false
+): string {
   const rand =
     typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
       ? crypto.randomUUID()
       : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  return `rfq-draft-${storefrontId}-${rand}`;
+  const prefix =
+    storefrontId === 'astrateq' && controlledTestActive ? 'astrateq-test' : storefrontId;
+  return `rfq-draft-${prefix}-${rand}`;
 }
 
-const createInitialQuoteState = (storefrontId: StorefrontId): PersistedQuoteState => {
+const createInitialQuoteState = (
+  storefrontId: StorefrontId,
+  controlledTestActive = false
+): PersistedQuoteState => {
   const cfg = STOREFRONTS[storefrontId];
   return {
-    idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+    idempotencyKey: generateDraftIdempotencyKey(storefrontId, controlledTestActive),
     lineItems: [],
     vehicleGroups: [],
     checkedVehicle: null,
@@ -117,10 +130,13 @@ function isValidSubmittedRecord(record: unknown): record is SubmittedRfqRecord {
   );
 }
 
-function loadQuoteState(storefrontId: StorefrontId): PersistedQuoteState {
+function loadQuoteState(
+  storefrontId: StorefrontId,
+  controlledTestActive = false
+): PersistedQuoteState {
   try {
-    const raw = window.localStorage.getItem(getStorageKey(storefrontId));
-    const defaults = createInitialQuoteState(storefrontId);
+    const raw = window.localStorage.getItem(getStorageKey(storefrontId, controlledTestActive));
+    const defaults = createInitialQuoteState(storefrontId, controlledTestActive);
     if (!raw) return defaults;
     const cfg = STOREFRONTS[storefrontId];
     const parsed = JSON.parse(raw) as Partial<PersistedQuoteState>;
@@ -227,7 +243,7 @@ function loadQuoteState(storefrontId: StorefrontId): PersistedQuoteState {
       submittedRecord: submittedMatchesStorefront ? parsed.submittedRecord ?? null : null,
     };
   } catch {
-    return createInitialQuoteState(storefrontId);
+    return createInitialQuoteState(storefrontId, controlledTestActive);
   }
 }
 
@@ -248,51 +264,78 @@ function getStorefrontFromLocation(): StorefrontId {
   return 'astrateq';
 }
 
+function getModePreferenceFromLocation(): StorefrontModePreference {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const modeParam = params.get('mode')?.trim().toLowerCase();
+    if (!modeParam) return 'auto';
+    if (modeParam === 'controlled-test') return 'controlled-test';
+    if (modeParam === 'demo') return 'demo';
+    // Any unsupported mode query param (e.g. pilot-ready) falls back cleanly to Public Demo Mode
+    return 'demo';
+  } catch {
+    return 'auto';
+  }
+}
+
 export default function App() {
-  const [storefrontId, setStorefrontId] = useState<StorefrontId>(getStorefrontFromLocation);
+  const initialStorefrontId = getStorefrontFromLocation();
+  const initialModePreference = getModePreferenceFromLocation();
+  const initialControlledTestActive =
+    initialStorefrontId === 'astrateq' && initialModePreference === 'controlled-test';
+
+  const [storefrontId, setStorefrontId] = useState<StorefrontId>(initialStorefrontId);
+  const [modePreference, setModePreference] =
+    useState<StorefrontModePreference>(initialModePreference);
+  const [serverControlledTestDefault, setServerControlledTestDefault] = useState<boolean>(false);
+  const [serverReplayCheckAvailable, setServerReplayCheckAvailable] = useState<boolean>(false);
+  const [serverPublicSupportPhone, setServerPublicSupportPhone] = useState<string | null>(null);
+
+  const isControlledTestActive =
+    storefrontId === 'astrateq' &&
+    (modePreference === 'controlled-test' ||
+      (modePreference === 'auto' && serverControlledTestDefault));
+
+  const activeStorageKey = getStorageKey(storefrontId, isControlledTestActive);
+  const loadedStorageKeyRef = useRef<string>(activeStorageKey);
+
   const [quoteState, setQuoteState] = useState<PersistedQuoteState>(() =>
-    loadQuoteState(getStorefrontFromLocation())
+    loadQuoteState(initialStorefrontId, initialControlledTestActive)
   );
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedCategory, setSelectedCategory] = useState<string>(
-    () => STOREFRONTS[getStorefrontFromLocation()].defaultCategory
+    () => STOREFRONTS[initialStorefrontId].defaultCategory
   );
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [activeSpecsProduct, setActiveSpecsProduct] = useState<CatalogProduct | null>(null);
   const [activePolicy, setActivePolicy] = useState<PolicyItem | null>(null);
   const [fitmentResetNonce, setFitmentResetNonce] = useState(0);
-  const [lineQtyDraftsByStore, setLineQtyDraftsByStore] = useState<
-    Record<StorefrontId, Record<string, string>>
-  >({
-    astrateq: {},
-    northlink: {},
-    voltdepot: {},
-    truenorth: {},
-  });
-  const [lineQtyErrorsByStore, setLineQtyErrorsByStore] = useState<
-    Record<StorefrontId, Record<string, string>>
-  >({
-    astrateq: {},
-    northlink: {},
-    voltdepot: {},
-    truenorth: {},
-  });
+  const [lineQtyDraftsByScope, setLineQtyDraftsByScope] = useState<
+    Record<string, Record<string, string>>
+  >({});
+  const [lineQtyErrorsByScope, setLineQtyErrorsByScope] = useState<
+    Record<string, Record<string, string>>
+  >({});
 
-  const activeStorefront = STOREFRONTS[storefrontId];
+  const activeStorefront = getStorefrontForMode(
+    storefrontId,
+    isControlledTestActive,
+    serverPublicSupportPhone
+  );
 
   const handleSetLineQtyDrafts: Dispatch<SetStateAction<Record<string, string>>> = (updater) => {
-    setLineQtyDraftsByStore((prev) => {
-      const current = prev[storefrontId];
+    setLineQtyDraftsByScope((prev) => {
+      const current = prev[activeStorageKey] ?? {};
       const next = typeof updater === 'function' ? updater(current) : updater;
-      return { ...prev, [storefrontId]: next };
+      return { ...prev, [activeStorageKey]: next };
     });
   };
 
   const handleSetLineQtyErrors: Dispatch<SetStateAction<Record<string, string>>> = (updater) => {
-    setLineQtyErrorsByStore((prev) => {
-      const current = prev[storefrontId];
+    setLineQtyErrorsByScope((prev) => {
+      const current = prev[activeStorageKey] ?? {};
       const next = typeof updater === 'function' ? updater(current) : updater;
-      return { ...prev, [storefrontId]: next };
+      return { ...prev, [activeStorageKey]: next };
     });
   };
 
@@ -301,10 +344,49 @@ export default function App() {
   }, [activeStorefront]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const modeQuery =
+      storefrontId === 'astrateq' && modePreference === 'controlled-test'
+        ? '&mode=controlled-test'
+        : modePreference === 'demo'
+          ? '&mode=demo'
+          : '';
+    fetch(`/api/health?storefront=${encodeURIComponent(storefrontId)}${modeQuery}`, {
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!data || typeof data !== 'object') return;
+        const rec = data as {
+          controlledTestDefault?: unknown;
+          replayCheckAvailable?: unknown;
+          publicTestSupportPhone?: unknown;
+        };
+        setServerControlledTestDefault(rec.controlledTestDefault === true);
+        setServerReplayCheckAvailable(rec.replayCheckAvailable === true);
+        setServerPublicSupportPhone(
+          typeof rec.publicTestSupportPhone === 'string' && rec.publicTestSupportPhone.trim()
+            ? rec.publicTestSupportPhone.trim()
+            : null
+        );
+      })
+      .catch(() => {
+        // Gracefully keep client defaults when offline or aborted
+      });
+    return () => controller.abort();
+  }, [storefrontId, modePreference]);
+
+  useEffect(() => {
     const handleLocationSync = () => {
       const nextId = getStorefrontFromLocation();
+      const nextPref = getModePreferenceFromLocation();
+      const nextControlledTest =
+        nextId === 'astrateq' &&
+        (nextPref === 'controlled-test' || (nextPref === 'auto' && serverControlledTestDefault));
+      loadedStorageKeyRef.current = getStorageKey(nextId, nextControlledTest);
       setStorefrontId(nextId);
-      setQuoteState(loadQuoteState(nextId));
+      setModePreference(nextPref);
+      setQuoteState(loadQuoteState(nextId, nextControlledTest));
       setSelectedCategory(STOREFRONTS[nextId].defaultCategory);
       setSearchQuery('');
     };
@@ -314,19 +396,35 @@ export default function App() {
       window.removeEventListener('popstate', handleLocationSync);
       window.removeEventListener('hashchange', handleLocationSync);
     };
-  }, []);
+  }, [serverControlledTestDefault]);
 
   useEffect(() => {
+    if (loadedStorageKeyRef.current !== activeStorageKey) {
+      loadedStorageKeyRef.current = activeStorageKey;
+      setQuoteState(loadQuoteState(storefrontId, isControlledTestActive));
+      return;
+    }
     try {
-      window.localStorage.setItem(getStorageKey(storefrontId), JSON.stringify(quoteState));
+      window.localStorage.setItem(activeStorageKey, JSON.stringify(quoteState));
     } catch {
       // Ignore storage quota errors
     }
-  }, [quoteState, storefrontId]);
+  }, [quoteState, activeStorageKey, storefrontId, isControlledTestActive]);
 
   const handleSelectStorefront = (nextId: StorefrontId) => {
+    const nextPref: StorefrontModePreference =
+      nextId === 'astrateq' && modePreference === 'controlled-test'
+        ? 'controlled-test'
+        : nextId !== 'astrateq' && modePreference === 'controlled-test'
+          ? 'auto'
+          : modePreference;
+    const nextControlledTest =
+      nextId === 'astrateq' &&
+      (nextPref === 'controlled-test' || (nextPref === 'auto' && serverControlledTestDefault));
+    loadedStorageKeyRef.current = getStorageKey(nextId, nextControlledTest);
     setStorefrontId(nextId);
-    setQuoteState(loadQuoteState(nextId));
+    setModePreference(nextPref);
+    setQuoteState(loadQuoteState(nextId, nextControlledTest));
     setSelectedCategory(STOREFRONTS[nextId].defaultCategory);
     setSearchQuery('');
     setDrawerOpen(false);
@@ -339,6 +437,31 @@ export default function App() {
         url.searchParams.delete('store');
       } else {
         url.searchParams.set('store', nextId);
+        if (url.searchParams.get('mode') === 'controlled-test') {
+          url.searchParams.delete('mode');
+        }
+      }
+      window.history.pushState({}, '', url.toString());
+    } catch {
+      // Ignore history API issues
+    }
+  };
+
+  const handleExitControlledTest = () => {
+    loadedStorageKeyRef.current = getStorageKey('astrateq', false);
+    setModePreference('demo');
+    setQuoteState(loadQuoteState('astrateq', false));
+    setDrawerOpen(false);
+    setActiveSpecsProduct(null);
+    setActivePolicy(null);
+    setFitmentResetNonce((n) => n + 1);
+    try {
+      const url = new URL(window.location.href);
+      url.hash = '';
+      if (serverControlledTestDefault) {
+        url.searchParams.set('mode', 'demo');
+      } else {
+        url.searchParams.delete('mode');
       }
       window.history.pushState({}, '', url.toString());
     } catch {
@@ -358,7 +481,7 @@ export default function App() {
 
       return {
         ...prev,
-        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
         submittedRecord: null,
         lineItems: [...prev.lineItems, { sku, quantity: 1 }],
       };
@@ -395,7 +518,7 @@ export default function App() {
 
       return {
         ...prev,
-        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
         submittedRecord: null,
         lineItems: prev.lineItems.map((item) => {
           if (item.sku !== sku) return item;
@@ -418,7 +541,7 @@ export default function App() {
       if (!prev.lineItems.some((item) => item.sku === sku)) return prev;
       return {
         ...prev,
-        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
         submittedRecord: null,
         lineItems: prev.lineItems.filter((item) => item.sku !== sku),
       };
@@ -440,7 +563,7 @@ export default function App() {
   const handleToggleInstallation = () => {
     setQuoteState((prev) => ({
       ...prev,
-      idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+      idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
       submittedRecord: null,
       installationRequested: !prev.installationRequested,
     }));
@@ -466,7 +589,7 @@ export default function App() {
 
     setQuoteState((prev) => ({
       ...prev,
-      idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+      idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
       submittedRecord: null,
       vehicleGroups: [...prev.vehicleGroups, newGroup],
     }));
@@ -475,7 +598,7 @@ export default function App() {
   const handleUpdateVehicleGroup = (id: string, patch: Partial<VehicleGroup>) => {
     setQuoteState((prev) => ({
       ...prev,
-      idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+      idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
       submittedRecord: null,
       vehicleGroups: prev.vehicleGroups.map((g) => (g.id === id ? { ...g, ...patch } : g)),
     }));
@@ -486,7 +609,7 @@ export default function App() {
       if (!prev.vehicleGroups.some((g) => g.id === id)) return prev;
       return {
         ...prev,
-        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
         submittedRecord: null,
         vehicleGroups: prev.vehicleGroups.filter((g) => g.id !== id),
       };
@@ -502,7 +625,7 @@ export default function App() {
       if (!changed) return prev;
       return {
         ...prev,
-        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
         submittedRecord: null,
         deployment: nextDeployment,
       };
@@ -518,7 +641,7 @@ export default function App() {
       if (!changed) return prev;
       return {
         ...prev,
-        idempotencyKey: generateDraftIdempotencyKey(storefrontId),
+        idempotencyKey: generateDraftIdempotencyKey(storefrontId, isControlledTestActive),
         submittedRecord: null,
         contact: nextContact,
       };
@@ -534,13 +657,13 @@ export default function App() {
       setQuoteState((prev) => ({ ...prev, submittedRecord: null }));
       return;
     }
-    const fresh = createInitialQuoteState(storefrontId);
+    const fresh = createInitialQuoteState(storefrontId, isControlledTestActive);
     setQuoteState({
       ...fresh,
       submittedRecord: record,
     });
-    setLineQtyDraftsByStore((prev) => ({ ...prev, [storefrontId]: {} }));
-    setLineQtyErrorsByStore((prev) => ({ ...prev, [storefrontId]: {} }));
+    setLineQtyDraftsByScope((prev) => ({ ...prev, [activeStorageKey]: {} }));
+    setLineQtyErrorsByScope((prev) => ({ ...prev, [activeStorageKey]: {} }));
     setFitmentResetNonce((n) => n + 1);
   };
 
@@ -552,11 +675,13 @@ export default function App() {
   };
 
   const handleResetQuote = () => {
-    setQuoteState(createInitialQuoteState(storefrontId));
-    setLineQtyDraftsByStore((prev) => ({ ...prev, [storefrontId]: {} }));
-    setLineQtyErrorsByStore((prev) => ({ ...prev, [storefrontId]: {} }));
+    setQuoteState(createInitialQuoteState(storefrontId, isControlledTestActive));
+    setLineQtyDraftsByScope((prev) => ({ ...prev, [activeStorageKey]: {} }));
+    setLineQtyErrorsByScope((prev) => ({ ...prev, [activeStorageKey]: {} }));
     setFitmentResetNonce((n) => n + 1);
   };
+
+  const componentModeSuffix = isControlledTestActive ? 'test' : 'demo';
 
   return (
     <div
@@ -578,10 +703,48 @@ export default function App() {
         Skip to main content
       </a>
 
-      <StorefrontSwitcher activeId={storefrontId} onSelect={handleSelectStorefront} />
+      <StorefrontSwitcher
+        activeId={storefrontId}
+        controlledTestMode={isControlledTestActive}
+        onSelect={handleSelectStorefront}
+      />
+
+      {isControlledTestActive && (
+        <div
+          data-testid="controlled-test-banner"
+          role="region"
+          aria-label="Controlled test mode notice"
+          style={{
+            backgroundColor: activeStorefront.theme.badgeWarnBg,
+            borderColor: activeStorefront.theme.badgeWarnBorder,
+            color: activeStorefront.theme.badgeWarnText,
+          }}
+          className="border-b px-3 sm:px-6 py-2 text-xs font-mono-tech"
+        >
+          <div className="mx-auto max-w-[1360px] flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold break-words">
+              Controlled Test Mode · Astrateq Test Supplier (prototype only) — TEST RFQs only (no
+              commercial order, payment, fulfilment, or pilot-ready claim).
+            </span>
+            <button
+              type="button"
+              data-testid="exit-controlled-test-btn"
+              onClick={handleExitControlledTest}
+              style={{
+                borderColor: activeStorefront.theme.badgeWarnBorder,
+                color: activeStorefront.theme.textPrimary,
+                backgroundColor: activeStorefront.theme.bgSurface,
+              }}
+              className="rounded-xs border px-3 py-1.5 min-h-[36px] text-[11px] font-semibold cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Return to Public Demo
+            </button>
+          </div>
+        </div>
+      )}
 
       <Header
-        key={`header-${activeStorefront.id}`}
+        key={`header-${activeStorefront.id}-${componentModeSuffix}`}
         storefront={activeStorefront}
         lineItemCount={quoteState.lineItems.length}
         searchQuery={searchQuery}
@@ -592,7 +755,7 @@ export default function App() {
 
       <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
         <HeroSection
-          key={`hero-${activeStorefront.id}`}
+          key={`hero-${activeStorefront.id}-${componentModeSuffix}`}
           storefront={activeStorefront}
           deployment={quoteState.deployment}
           onUpdateDeployment={handleUpdateDeployment}
@@ -608,7 +771,7 @@ export default function App() {
         />
 
         <CategoryShowcase
-          key={`cats-${activeStorefront.id}`}
+          key={`cats-${activeStorefront.id}-${componentModeSuffix}`}
           storefront={activeStorefront}
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
@@ -616,7 +779,7 @@ export default function App() {
         />
 
         <HardwareCatalog
-          key={`catalog-${activeStorefront.id}`}
+          key={`catalog-${activeStorefront.id}-${componentModeSuffix}`}
           storefrontId={activeStorefront.id}
           theme={activeStorefront.theme}
           products={activeStorefront.products}
@@ -626,13 +789,14 @@ export default function App() {
           catalogKicker={activeStorefront.catalogKicker}
           catalogTitle={activeStorefront.catalogTitle}
           catalogSubtitle={activeStorefront.catalogSubtitle}
+          supplierConfig={activeStorefront.supplierConfig}
           selectedCategory={selectedCategory}
           onSelectCategory={setSelectedCategory}
           searchQuery={searchQuery}
           onClearSearch={() => setSearchQuery('')}
           lineItems={quoteState.lineItems}
-          lineQtyDrafts={lineQtyDraftsByStore[storefrontId]}
-          lineQtyErrors={lineQtyErrorsByStore[storefrontId]}
+          lineQtyDrafts={lineQtyDraftsByScope[activeStorageKey] ?? {}}
+          lineQtyErrors={lineQtyErrorsByScope[activeStorageKey] ?? {}}
           vehicleGroups={quoteState.vehicleGroups}
           checkedVehicle={quoteState.checkedVehicle ?? null}
           onAddToQuote={handleAddProduct}
@@ -640,29 +804,33 @@ export default function App() {
         />
 
         <ProcessSection
-          key={`process-${activeStorefront.id}`}
+          key={`process-${activeStorefront.id}-${componentModeSuffix}`}
           theme={activeStorefront.theme}
           steps={activeStorefront.processSteps}
           storefrontId={activeStorefront.id}
           supplierConfig={activeStorefront.supplierConfig}
         />
 
-        <SpecAssistSection key={`spec-${activeStorefront.id}`} storefront={activeStorefront} />
+        <SpecAssistSection
+          key={`spec-${activeStorefront.id}-${componentModeSuffix}`}
+          storefront={activeStorefront}
+        />
 
         <PoliciesSection
-          key={`policies-${activeStorefront.id}`}
+          key={`policies-${activeStorefront.id}-${componentModeSuffix}`}
           storefrontId={activeStorefront.id}
           theme={activeStorefront.theme}
           policies={activeStorefront.policies}
           contactInfo={activeStorefront.contactInfo}
           supplierConfig={activeStorefront.supplierConfig}
+          replayCheckAvailable={isControlledTestActive && serverReplayCheckAvailable}
           onOpenPolicy={setActivePolicy}
           onOpenDrawer={() => setDrawerOpen(true)}
         />
       </main>
 
       <Footer
-        key={`footer-${activeStorefront.id}`}
+        key={`footer-${activeStorefront.id}-${componentModeSuffix}`}
         storefront={activeStorefront}
         onOpenDrawer={() => setDrawerOpen(true)}
         onSelectStorefront={handleSelectStorefront}
@@ -671,11 +839,12 @@ export default function App() {
       <Suspense fallback={null}>
         {activeSpecsProduct && (
           <ProductSpecsModal
-            key={`specs-${activeStorefront.id}-${activeSpecsProduct.sku}`}
+            key={`specs-${activeStorefront.id}-${componentModeSuffix}-${activeSpecsProduct.sku}`}
             storefrontId={activeStorefront.id}
             currency={activeStorefront.currency}
             theme={activeStorefront.theme}
             product={activeSpecsProduct}
+            supplierConfig={activeStorefront.supplierConfig}
             vehicleGroups={quoteState.vehicleGroups}
             checkedVehicle={quoteState.checkedVehicle ?? null}
             onClose={() => setActiveSpecsProduct(null)}
@@ -685,7 +854,7 @@ export default function App() {
 
         {activePolicy && (
           <PolicyModal
-            key={`policy-${activeStorefront.id}-${activePolicy.id}`}
+            key={`policy-${activeStorefront.id}-${componentModeSuffix}-${activePolicy.id}`}
             theme={activeStorefront.theme}
             policy={activePolicy}
             onClose={() => setActivePolicy(null)}
@@ -694,7 +863,7 @@ export default function App() {
 
         {drawerOpen && (
           <QuoteDrawer
-            key={`drawer-${activeStorefront.id}`}
+            key={`drawer-${activeStorefront.id}-${componentModeSuffix}`}
             storefront={activeStorefront}
             isOpen={drawerOpen}
             onClose={() => setDrawerOpen(false)}
@@ -712,9 +881,9 @@ export default function App() {
             onSetSubmittedRecord={handleSetSubmittedRecord}
             onResetQuote={handleResetQuote}
             onOpenPolicy={setActivePolicy}
-            lineQtyDrafts={lineQtyDraftsByStore[storefrontId]}
+            lineQtyDrafts={lineQtyDraftsByScope[activeStorageKey] ?? {}}
             onLineQtyDraftsChange={handleSetLineQtyDrafts}
-            lineQtyErrors={lineQtyErrorsByStore[storefrontId]}
+            lineQtyErrors={lineQtyErrorsByScope[activeStorageKey] ?? {}}
             onLineQtyErrorsChange={handleSetLineQtyErrors}
           />
         )}

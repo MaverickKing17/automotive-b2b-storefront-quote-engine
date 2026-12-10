@@ -456,6 +456,102 @@ async function main() {
     const redisRecentEntries = await readAllRfqEntries();
     assert.equal(redisRecentEntries.length, 1, 'Redis recent_ids must remain deduplicated to 1 record');
 
+    // 3b. Vercel serverless replay-check & health handlers (protected, upstash-redis durable, disabled in production)
+    const vercelReplayModule = await import('../api/rfq/test-evidence/replay-check.js');
+    const vercelHealthModule = await import('../api/health.js');
+    const invokeGetOrPost = async (
+      fn: (req: http.IncomingMessage & { body?: unknown }, res: http.ServerResponse) => Promise<void>,
+      method: string,
+      urlPath: string,
+      authHeader?: string,
+      body?: unknown
+    ): Promise<{ status: number; json: Record<string, unknown> }> => {
+      const reqStream = new PassThrough() as unknown as http.IncomingMessage & { body?: unknown };
+      reqStream.method = method;
+      reqStream.url = urlPath;
+      reqStream.headers = {
+        'content-type': 'application/json',
+        ...(authHeader ? { authorization: authHeader } : {}),
+      };
+      if (body !== undefined) reqStream.body = body;
+      let statusCode = 200;
+      const chunks: Buffer[] = [];
+      const resMock = {
+        get statusCode() {
+          return statusCode;
+        },
+        set statusCode(code: number) {
+          statusCode = code;
+        },
+        setHeader() {},
+        end(chunk?: string | Buffer) {
+          if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        },
+      } as unknown as http.ServerResponse;
+      await fn(reqStream, resMock);
+      return {
+        status: statusCode,
+        json: JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>,
+      };
+    };
+
+    const hDemo = await invokeGetOrPost(vercelHealthModule.default, 'GET', '/api/health?storefront=astrateq');
+    assert.equal(hDemo.status, 200);
+    assert.equal(hDemo.json.replayCheckAvailable, false);
+
+    const hCtrl = await invokeGetOrPost(
+      vercelHealthModule.default,
+      'GET',
+      '/api/health?storefront=astrateq&mode=controlled-test'
+    );
+    assert.equal(hCtrl.status, 200);
+    assert.equal(hCtrl.json.replayCheckAvailable, true);
+
+    const vReplayUnauth = await invokeGetOrPost(
+      vercelReplayModule.default,
+      'POST',
+      '/api/rfq/test-evidence/replay-check',
+      undefined,
+      { storefrontId: 'astrateq', rfqMode: 'controlled-test' }
+    );
+    assert.equal(vReplayUnauth.status, 401);
+
+    const vReplayOk = await invokeGetOrPost(
+      vercelReplayModule.default,
+      'POST',
+      '/api/rfq/test-evidence/replay-check',
+      `Bearer ${testAdminToken}`,
+      { storefrontId: 'astrateq', rfqMode: 'controlled-test' }
+    );
+    assert.equal(vReplayOk.status, 200);
+    assert.equal(vReplayOk.json.ok, true);
+    assert.equal(vReplayOk.json.rfqMode, 'controlled-test');
+    assert.equal(vReplayOk.json.productionEmailBypassed, true);
+    assert.equal((vReplayOk.json.storage as Record<string, unknown>).backend, 'upstash-redis');
+    assert.equal((vReplayOk.json.storage as Record<string, unknown>).missingConfig, undefined);
+    assert.equal(vReplayOk.json.storedRecordCount, 1);
+    assert.equal(vReplayOk.json.providerSendCount, 1);
+    assert.equal(vReplayOk.json.replayCode, 'DUPLICATE_REPLAY');
+    assert.equal(vReplayOk.json.conflictCode, 'IDEMPOTENCY_CONFLICT');
+    assert.equal(getTestCapturedEmails().length, 1, 'Vercel replay-check must send 0 production/capture emails');
+
+    process.env.VERCEL_ENV = 'production';
+    const vReplayProdBlocked = await invokeGetOrPost(
+      vercelReplayModule.default,
+      'POST',
+      '/api/rfq/test-evidence/replay-check',
+      `Bearer ${testAdminToken}`,
+      { storefrontId: 'astrateq', rfqMode: 'controlled-test' }
+    );
+    assert.equal(vReplayProdBlocked.status, 404);
+    const hProdCtrl = await invokeGetOrPost(
+      vercelHealthModule.default,
+      'GET',
+      '/api/health?storefront=astrateq&mode=controlled-test'
+    );
+    assert.equal(hProdCtrl.json.replayCheckAvailable, false);
+    process.env.VERCEL_ENV = 'preview';
+
     // 4. Server-side validation & payload limit checks
     const validationCases: Array<{ name: string; body: Record<string, unknown>; expectedStatus: number }> = [
       {

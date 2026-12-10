@@ -97,7 +97,7 @@ export interface RfqDeliveryProof {
   mailboxReceipt: {
     confirmed: false;
     verifiableByServer: false;
-    status: 'not-verified-by-mail-transport';
+    status: 'not-verified-by-mail-transport' | 'pending-screenshot-verification';
   };
 }
 
@@ -106,7 +106,8 @@ export interface SubmittedRfqRecord {
   idempotencyKey: string;
   submittedAt: string;
   mode: 'demo-intake' | 'email-routed' | 'webhook' | 'backend-api';
-  routingMode?: 'demo' | 'pilot-ready';
+  routingMode?: 'demo' | 'controlled-test' | 'pilot-ready';
+  rfqMode?: 'demo' | 'controlled-test';
   deliveryStatus: string;
   externalDeliveryConfigured: boolean;
   emailDelivered?: boolean;

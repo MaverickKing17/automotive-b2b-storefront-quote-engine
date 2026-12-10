@@ -111,6 +111,8 @@ export function redactRuntimeSecrets(input: string): string {
     process.env.RFQ_ADMIN_TOKEN ?? '',
     process.env.RFQ_FROM_EMAIL ?? '',
     process.env.RFQ_RECIPIENT_ASTRATEQ ?? '',
+    process.env.RFQ_CONTROLLED_TEST_RECIPIENT ?? '',
+    process.env.RFQ_TEST_RECIPIENT_ASTRATEQ ?? '',
     process.env.RFQ_RECIPIENT_NORTHLINK ?? '',
     process.env.RFQ_RECIPIENT_VOLTDEPOT ?? '',
     process.env.RFQ_RECIPIENT_TRUENORTH ?? '',
@@ -222,18 +224,34 @@ function isPlaceholderEmail(email: string): boolean {
   );
 }
 
-export function getEmailRoutingConfig(storefrontIdOrCode?: string): EmailRoutingConfig {
+export function getEmailRoutingConfig(
+  storefrontIdOrCode?: string,
+  options?: { rfqMode?: 'demo' | 'controlled-test' }
+): EmailRoutingConfig {
   const meta = resolveStorefrontRoutingMeta(storefrontIdOrCode);
-  const supplierBrand =
-    meta.id === 'astrateq'
+  const isControlledTestMode =
+    meta.id === 'astrateq' && options?.rfqMode === 'controlled-test';
+  const supplierBrand = isControlledTestMode
+    ? 'Astrateq Test Supplier (prototype only)'
+    : meta.id === 'astrateq'
       ? process.env.RFQ_SUPPLIER_BRAND?.trim() || meta.brand
       : meta.brand;
   const pilotStorefrontId = meta.id;
 
+  const controlledTestRecipient = isControlledTestMode
+    ? [
+        process.env.RFQ_CONTROLLED_TEST_RECIPIENT?.trim() || '',
+        process.env.RFQ_TEST_RECIPIENT_ASTRATEQ?.trim() || '',
+        process.env.RFQ_RECIPIENT_ASTRATEQ?.trim() || '',
+      ].find((candidate) => Boolean(candidate) && !isPlaceholderEmail(candidate)) || ''
+    : '';
+
   const storefrontSpecificRecipient = process.env[meta.recipientEnvVar]?.trim() || '';
-  const recipientEmail = isPlaceholderEmail(storefrontSpecificRecipient)
-    ? ''
-    : storefrontSpecificRecipient;
+  const recipientEmail = isControlledTestMode
+    ? controlledTestRecipient
+    : isPlaceholderEmail(storefrontSpecificRecipient)
+      ? ''
+      : storefrontSpecificRecipient;
 
   const smtpHost = process.env.SMTP_HOST?.trim() || '';
   const smtpPortRaw = Number(process.env.SMTP_PORT || '587');
@@ -267,7 +285,9 @@ export function getEmailRoutingConfig(storefrontIdOrCode?: string): EmailRouting
 
   const missingConfig: string[] = [];
   if (!recipientEmail || !EMAIL_RE.test(recipientEmail)) {
-    missingConfig.push(meta.recipientEnvVar);
+    missingConfig.push(
+      isControlledTestMode ? 'RFQ_CONTROLLED_TEST_RECIPIENT' : meta.recipientEnvVar
+    );
   }
   if (!fromEmail || !EMAIL_RE.test(fromEmail)) {
     missingConfig.push('RFQ_FROM_EMAIL');
@@ -352,14 +372,28 @@ export function buildRfqEmailContent(
   const provinceOrRegion = String(contact.provinceOrRegion ?? '').trim();
   const projectNotes = String(contact.projectNotes ?? '').trim();
 
+  const isControlledTest = payload.rfqMode === 'controlled-test';
+  const effectiveBrand = isControlledTest
+    ? 'Astrateq Test Supplier (prototype only)'
+    : supplierBrand;
+
   const subject = sanitizeHeader(
-    `[${supplierBrand} RFQ] ${record.quoteId} — ${companyName} (${totalUnits} units)`
+    isControlledTest
+      ? `[TEST RFQ — ${effectiveBrand}] ${record.quoteId} — ${companyName} (${totalUnits} units)`
+      : `[${effectiveBrand} RFQ] ${record.quoteId} — ${companyName} (${totalUnits} units)`
   );
   const replyTo = EMAIL_RE.test(workEmail) ? sanitizeHeader(workEmail) : '';
 
   const textLines: string[] = [
-    `${supplierBrand} — Fleet Request for Quotation`,
+    `${effectiveBrand} — Fleet Request for Quotation`,
     `============================================================`,
+    ...(isControlledTest
+      ? [
+          `CONTROLLED TEST MODE — TEST RFQs ONLY (NO COMMERCIAL ORDER, NO PAYMENT, NO FULFILMENT; NOT PILOT-READY)`,
+          `EVIDENCE NOTE   : Test inbox receipt requires manual screenshot verification; no supplier mailbox receipt claimed.`,
+          ``,
+        ]
+      : []),
     `Quote Reference : ${record.quoteId}`,
     `Submitted At    : ${record.persistedAt}`,
     `Storefront      : ${record.brand} (${record.storefrontId})`,
@@ -482,7 +516,8 @@ export function buildRfqEmailContent(
 <html>
   <body style="font-family:Arial,Helvetica,sans-serif;color:#111827;line-height:1.5;margin:0;padding:24px;background:#f8fafc;">
     <div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #cbd5e1;padding:24px;">
-      <p style="margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#0284c7;font-weight:700;">${escapeHtml(supplierBrand)} · Fleet RFQ</p>
+      ${isControlledTest ? `<div style="margin:0 0 14px;padding:10px 12px;background:#fef3c7;border:1px solid #f59e0b;color:#78350f;font-size:12px;font-weight:700;">CONTROLLED TEST MODE — TEST RFQs ONLY (NO COMMERCIAL ORDER, NO PAYMENT, NO FULFILMENT; NOT PILOT-READY). Test inbox receipt requires manual screenshot verification — no supplier mailbox receipt claimed.</div>` : ''}
+      <p style="margin:0 0 4px;font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#0284c7;font-weight:700;">${escapeHtml(effectiveBrand)} · ${isControlledTest ? 'TEST RFQ' : 'Fleet RFQ'}</p>
       <h1 style="margin:0 0 12px;font-size:20px;">Quote Reference: ${escapeHtml(record.quoteId)}</h1>
       <p style="margin:0 0 18px;font-size:13px;color:#475569;">Submitted at ${escapeHtml(record.persistedAt)} via ${escapeHtml(record.brand)} (${escapeHtml(record.storefrontId)}).</p>
 

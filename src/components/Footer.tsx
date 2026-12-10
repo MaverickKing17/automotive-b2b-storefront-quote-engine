@@ -49,7 +49,9 @@ export const Footer: React.FC<FooterProps> = ({
               <div style={{ color: footerMutedColor }} className="text-xs mt-0.5">
                 {readiness.isPilotReady
                   ? `© 2026 ${readiness.resolvedDisplay.legalNameDisplay} — Pilot-ready supplier configuration.`
-                  : `© 2026 ${storefront.brandName}. Demo mode — supplier configuration incomplete (${readiness.missingFields.length} of ${readiness.requiredFieldCount} required fields pending).`}
+                  : readiness.isControlledTest
+                    ? `© 2026 ${readiness.resolvedDisplay.legalNameDisplay}. Controlled test mode — TEST RFQs only, no commercial order, no payment, no fulfilment (not pilot-ready).`
+                    : `© 2026 ${storefront.brandName}. Demo mode — supplier configuration incomplete (${readiness.missingFields.length} of ${readiness.requiredFieldCount} required fields pending).`}
               </div>
             </div>
           </div>

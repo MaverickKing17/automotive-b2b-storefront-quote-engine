@@ -12,6 +12,9 @@ import {
   type StorefrontId,
   type StorefrontTheme,
 } from '../data/storefronts';
+import {
+  type SupplierConfiguration,
+} from '../data/supplierConfig';
 import type {
   CheckedVehicleSelection,
   QuoteLineItem,
@@ -31,6 +34,7 @@ interface HardwareCatalogProps {
   catalogKicker?: string;
   catalogTitle?: string;
   catalogSubtitle?: string;
+  supplierConfig?: SupplierConfiguration;
   selectedCategory: string;
   onSelectCategory: (category: string) => void;
   searchQuery: string;
@@ -334,6 +338,7 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
   catalogKicker = '02 · Hardware Catalog',
   catalogTitle = 'Commercial Fleet Hardware',
   catalogSubtitle,
+  supplierConfig,
   selectedCategory,
   onSelectCategory,
   searchQuery,
@@ -351,6 +356,8 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
   const resolvedDemoNote = demoNote ?? activeStorefront.demoNote;
   const resolvedCatalogSubtitle = catalogSubtitle ?? activeStorefront.catalogSubtitle;
   const isAstrateq = storefrontId === 'astrateq';
+  const isControlledTest =
+    isAstrateq && supplierConfig?.configurationStatus === 'controlled-test';
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const activeTabIndex = Math.max(0, categories.indexOf(selectedCategory));
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -713,7 +720,9 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                           Supplier
                         </dt>
                         <dd style={{ color: '#A8B3BF' }} className="min-w-0 break-words leading-snug">
-                          Demo sample — supplier config pending.
+                          {isControlledTest
+                            ? 'Astrateq Test Supplier (prototype only) — not pilot-ready'
+                            : 'Demo sample — supplier config pending.'}
                         </dd>
                       </dl>
                     )}
@@ -749,7 +758,9 @@ export const HardwareCatalog: React.FC<HardwareCatalogProps> = ({
                         style={{ color: isAstrateq ? '#A8B3BF' : theme.textMuted }}
                         className="text-[11px] leading-snug break-words"
                       >
-                        Sample tier pricing only — final pricing, availability &amp; compatibility require supplier confirmation.
+                        {isControlledTest
+                          ? 'Sample CAD tiers approved for prototype testing only — TEST RFQs only, no commercial order, no payment, no fulfilment, no live inventory.'
+                          : 'Sample tier pricing only — final pricing, availability & compatibility require supplier confirmation.'}
                       </div>
                     </div>
 

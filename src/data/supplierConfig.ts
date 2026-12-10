@@ -2,11 +2,11 @@ import { clientConfig, type PolicyItem } from './clientConfig.js';
 
 export type SupplierStorefrontId = 'astrateq' | 'northlink' | 'voltdepot' | 'truenorth';
 export type SupplierStorefrontCode = 'AST' | 'NLT' | 'VDS' | 'TNU';
-export type SupplierConfigurationStatus = 'demo' | 'pilot-ready';
+export type SupplierConfigurationStatus = 'demo' | 'controlled-test' | 'pilot-ready';
 export type RfqRoutingStatus = 'pending' | 'configured';
-export type PolicyConfigurationStatus = 'demo-placeholder' | 'supplier-approved';
-export type PricingPostureStatus = 'demo-sample' | 'supplier-approved';
-export type CompatibilityDataStatus = 'demo-unverified' | 'supplier-approved';
+export type PolicyConfigurationStatus = 'demo-placeholder' | 'prototype-test' | 'supplier-approved';
+export type PricingPostureStatus = 'demo-sample' | 'prototype-test' | 'supplier-approved';
+export type CompatibilityDataStatus = 'demo-unverified' | 'prototype-test' | 'supplier-approved';
 
 export type SupplierConfigFieldKey =
   | 'supplierLegalName'
@@ -69,6 +69,8 @@ export interface SupplierReadinessReport {
   declaredStatus: SupplierConfigurationStatus;
   effectiveStatus: SupplierConfigurationStatus;
   isPilotReady: boolean;
+  isControlledTest: boolean;
+  isPrototypeTestComplete: boolean;
   isComplete: boolean;
   requiredFieldCount: number;
   configuredFieldCount: number;
@@ -166,9 +168,234 @@ function arePoliciesSupplierApproved(config: SupplierConfiguration): boolean {
   });
 }
 
+function arePoliciesPrototypeTestReady(config: SupplierConfiguration): boolean {
+  if (config.policyConfigurationStatus !== 'prototype-test') {
+    return false;
+  }
+  if (!Array.isArray(config.policies) || config.policies.length === 0) {
+    return false;
+  }
+  const hasTestNotice = (text: string) =>
+    /TEST RFQs only/i.test(text) &&
+    /no commercial order/i.test(text) &&
+    /no payment/i.test(text) &&
+    /no fulfilment/i.test(text);
+  return config.policies.every((pol) => {
+    if (
+      !pol.title.trim() ||
+      !pol.summary.trim() ||
+      !Array.isArray(pol.fullText) ||
+      pol.fullText.length === 0
+    ) {
+      return false;
+    }
+    const combined = `${pol.summary} ${pol.fullText.join(' ')}`;
+    return hasTestNotice(combined);
+  });
+}
+
+export function sanitizePublicSupportPhone(phone: string | undefined | null): string | null {
+  const trimmed = (phone ?? '').trim();
+  if (!trimmed || trimmed.length > 40) return null;
+  if (trimmed.includes('@') || /[\r\n]/.test(trimmed)) return null;
+  if (/\b(placeholder|pending|tbd|unconfigured)\b/i.test(trimmed)) return null;
+  return trimmed;
+}
+
 export function checkSupplierConfigurationCompleteness(
   config: SupplierConfiguration
 ): SupplierReadinessReport {
+  if (config.configurationStatus === 'controlled-test' && config.storefrontId === 'astrateq') {
+    const missingFields: MissingSupplierField[] = [];
+    const configuredFields: SupplierConfigFieldKey[] = [];
+
+    const legalReady =
+      Boolean(config.supplierLegalName.trim()) &&
+      /\bprototype only\b/i.test(config.supplierLegalName) &&
+      !isPlaceholderValue(config.supplierLegalName);
+    if (!legalReady) {
+      missingFields.push({
+        key: 'supplierLegalName',
+        label: 'Test supplier legal entity name',
+        reason: 'Prototype test legal entity name must be explicitly labelled (prototype only).',
+      });
+    } else {
+      configuredFields.push('supplierLegalName');
+    }
+
+    const displayReady =
+      Boolean(config.supplierDisplayName.trim()) &&
+      /\bprototype only\b/i.test(config.supplierDisplayName) &&
+      !isPlaceholderValue(config.supplierDisplayName);
+    if (!displayReady) {
+      missingFields.push({
+        key: 'supplierDisplayName',
+        label: 'Test supplier display name',
+        reason: 'Prototype test display name must be explicitly labelled (prototype only).',
+      });
+    } else {
+      configuredFields.push('supplierDisplayName');
+    }
+
+    const emailLabel = config.supplierContactEmail.trim();
+    const emailLabelReady =
+      Boolean(emailLabel) &&
+      !emailLabel.includes('@') &&
+      !EMAIL_RE.test(emailLabel) &&
+      !/\b(pending configuration|unconfigured|tbd)\b/i.test(emailLabel);
+    if (!emailLabelReady) {
+      missingFields.push({
+        key: 'supplierContactEmail',
+        label: 'Public contact email label',
+        reason:
+          'Public contact email must be a non-email label only; the real address stays off browser UI.',
+      });
+    } else {
+      configuredFields.push('supplierContactEmail');
+    }
+
+    const phoneVal = sanitizePublicSupportPhone(config.supplierPhone);
+    const phoneReady =
+      Boolean(phoneVal) &&
+      (phoneVal === DEFAULT_CONTROLLED_TEST_PHONE_LABEL || /^[+\d().\-\s/ext]+$/i.test(phoneVal!));
+    if (!phoneReady) {
+      missingFields.push({
+        key: 'supplierPhone',
+        label: 'Support phone posture',
+        reason:
+          'Support phone must be set to Email-only RFQ support or a server-configured public number.',
+      });
+    } else {
+      configuredFields.push('supplierPhone');
+    }
+
+    const addressReady =
+      Boolean(config.supplierAddressOrHub.trim()) &&
+      !isPlaceholderValue(config.supplierAddressOrHub);
+    if (!addressReady) {
+      missingFields.push({
+        key: 'supplierAddressOrHub',
+        label: 'Test region / hub',
+        reason: 'Prototype test region label is required.',
+      });
+    } else {
+      configuredFields.push('supplierAddressOrHub');
+    }
+
+    const routingLabel = config.rfqRecipientRoutingLabel.trim();
+    const routingConfigured =
+      config.rfqRecipientRoutingStatus === 'configured' &&
+      config.rfqRecipientRoutingConfigured &&
+      Boolean(routingLabel) &&
+      !routingLabel.includes('@') &&
+      !EMAIL_RE.test(routingLabel);
+    if (!routingConfigured) {
+      missingFields.push({
+        key: 'rfqRecipientRouting',
+        label: 'RFQ destination status',
+        reason: 'Prototype test RFQ routing must be configured off browser without exposing an email address.',
+      });
+    } else {
+      configuredFields.push('rfqRecipientRouting');
+    }
+
+    const policiesTestReady = arePoliciesPrototypeTestReady(config);
+    if (!policiesTestReady) {
+      missingFields.push({
+        key: 'policyText',
+        label: 'Prototype test policies',
+        reason:
+          'Controlled test policies must explicitly state TEST RFQs only, no commercial order, no payment, no fulfilment.',
+      });
+    } else {
+      configuredFields.push('policyText');
+    }
+
+    const supportReady =
+      Boolean(config.supportEscalationText.trim()) &&
+      !isPlaceholderValue(config.supportEscalationText);
+    if (!supportReady) {
+      missingFields.push({
+        key: 'supportEscalationText',
+        label: 'Support / escalation contact',
+        reason: 'Designated prototype owner escalation contact is required.',
+      });
+    } else {
+      configuredFields.push('supportEscalationText');
+    }
+
+    const pricingTestReady =
+      config.pricingPostureStatus === 'prototype-test' &&
+      Boolean(config.pricingPostureNote.trim()) &&
+      /prototype testing only/i.test(config.pricingPostureNote);
+    if (!pricingTestReady) {
+      missingFields.push({
+        key: 'pricingPosture',
+        label: 'Prototype test pricing posture',
+        reason: 'Pricing posture must state sample CAD tiers approved for prototype testing only.',
+      });
+    } else {
+      configuredFields.push('pricingPosture');
+    }
+
+    const compatTestReady =
+      config.compatibilityDataStatus === 'prototype-test' &&
+      Boolean(config.compatibilityApproverName.trim()) &&
+      /sample fitment matrix only/i.test(config.compatibilityApproverName);
+    if (!compatTestReady) {
+      missingFields.push({
+        key: 'compatibilityDataApprover',
+        label: 'Prototype compatibility approver',
+        reason: 'Compatibility approver must state sample fitment matrix only.',
+      });
+    } else {
+      configuredFields.push('compatibilityDataApprover');
+    }
+
+    const requiredFieldCount = 10;
+    const isPrototypeTestComplete = missingFields.length === 0;
+    const effectiveStatus: SupplierConfigurationStatus = 'controlled-test';
+    const configurationModeDisplay = isPrototypeTestComplete
+      ? 'Controlled test mode — configuration complete for prototype testing (not pilot-ready)'
+      : 'Controlled test mode — prototype configuration incomplete (not pilot-ready)';
+
+    return {
+      storefrontId: config.storefrontId,
+      storefrontCode: config.storefrontCode,
+      declaredStatus: config.configurationStatus,
+      effectiveStatus,
+      isPilotReady: false,
+      isControlledTest: true,
+      isPrototypeTestComplete,
+      isComplete: isPrototypeTestComplete,
+      requiredFieldCount,
+      configuredFieldCount: configuredFields.length,
+      configuredFields,
+      missingFields,
+      approvalFlags: {
+        rfqRoutingConfigured: routingConfigured,
+        policiesSupplierApproved: false,
+        pricingSupplierApproved: false,
+        compatibilitySupplierApproved: false,
+      },
+      resolvedDisplay: {
+        supplierName: config.supplierDisplayName.trim(),
+        legalNameDisplay: config.supplierLegalName.trim(),
+        contactEmailDisplay: emailLabel,
+        phoneDisplay: phoneVal ?? DEFAULT_CONTROLLED_TEST_PHONE_LABEL,
+        addressOrHubDisplay: config.supplierAddressOrHub.trim(),
+        rfqRoutingDisplay:
+          'Configured prototype RFQ intake routing (recipient address withheld from browser UI)',
+        policyStatusLabel:
+          'TEST RFQs only, no commercial order, no payment, no fulfilment',
+        supportEscalationDisplay: config.supportEscalationText.trim(),
+        pricingPostureDisplay: config.pricingPostureNote.trim(),
+        compatibilityApproverDisplay: config.compatibilityApproverName.trim(),
+        configurationModeDisplay,
+      },
+    };
+  }
+
   const missingFields: MissingSupplierField[] = [];
   const configuredFields: SupplierConfigFieldKey[] = [];
 
@@ -319,6 +546,8 @@ export function checkSupplierConfigurationCompleteness(
     declaredStatus: config.configurationStatus,
     effectiveStatus,
     isPilotReady,
+    isControlledTest: false,
+    isPrototypeTestComplete: false,
     isComplete,
     requiredFieldCount,
     configuredFieldCount: configuredFields.length,
@@ -532,6 +761,14 @@ export function applySupplierConfigurationIntake(
     next.configurationStatus = intake.configurationStatus;
   }
 
+  if (intake.configurationStatus === 'controlled-test') {
+    rejectedFields.push({
+      key: 'configurationStatus',
+      reason: 'Controlled test mode uses the dedicated prototype test supplier profile rather than commercial intake.',
+    });
+    next.configurationStatus = baseConfig.configurationStatus;
+  }
+
   const readiness = checkSupplierConfigurationCompleteness(next);
   if (intake.configurationStatus === 'pilot-ready' && !readiness.isPilotReady) {
     rejectedFields.push({
@@ -541,6 +778,97 @@ export function applySupplierConfigurationIntake(
   }
 
   return { config: next, readiness, rejectedFields };
+}
+
+export const DEFAULT_CONTROLLED_TEST_PHONE_LABEL = 'Email-only RFQ support';
+
+export function buildControlledTestPolicies(): PolicyItem[] {
+  return [
+    {
+      id: 'shipping',
+      title: 'Shipping Policy',
+      demoTag: 'Controlled test mode — TEST RFQs only',
+      summary:
+        'TEST RFQs only, no commercial order, no payment, no fulfilment. Prototype testing validates intake routing only and does not dispatch physical freight.',
+      fullText: [
+        'Controlled test policy for Astrateq Test Supplier (prototype only): TEST RFQs only, no commercial order, no payment, no fulfilment.',
+        'No physical hardware shipments, carrier dispatches, or Toronto/GTA regional deliveries are scheduled or committed from this controlled test environment.',
+      ],
+    },
+    {
+      id: 'returns-rma',
+      title: 'Returns & RMA Policy',
+      demoTag: 'Controlled test mode — TEST RFQs only',
+      summary:
+        'TEST RFQs only, no commercial order, no payment, no fulfilment. No commercial RMAs, credits, or hardware returns are processed.',
+      fullText: [
+        'Controlled test policy for Astrateq Test Supplier (prototype only): TEST RFQs only, no commercial order, no payment, no fulfilment.',
+        'For prototype test inquiries or cancellation of test RFQ records, escalate to Dwayne prototype owner.',
+      ],
+    },
+    {
+      id: 'warranty',
+      title: 'Warranty Policy',
+      demoTag: 'Controlled test mode — TEST RFQs only',
+      summary:
+        'TEST RFQs only, no commercial order, no payment, no fulfilment. No manufacturer warranty or commercial SLA is offered.',
+      fullText: [
+        'Controlled test policy for Astrateq Test Supplier (prototype only): TEST RFQs only, no commercial order, no payment, no fulfilment.',
+        'Hardware specifications and sample CAD tiers are provided strictly for prototype RFQ verification; no certifications, live inventory, or warranty obligations apply.',
+      ],
+    },
+    {
+      id: 'privacy',
+      title: 'Privacy Policy',
+      demoTag: 'Controlled test mode — TEST RFQs only',
+      summary:
+        'TEST RFQs only, no commercial order, no payment, no fulfilment. Submissions record prototype test RFQ details only and collect no payment data.',
+      fullText: [
+        'Controlled test policy for Astrateq Test Supplier (prototype only): TEST RFQs only, no commercial order, no payment, no fulfilment.',
+        'Contact and fleet scope entries submitted in controlled test mode are used solely to verify RFQ intake recording and transport acceptance under Dwayne prototype owner oversight.',
+        'No consumer or commercial payment instruments are accepted on this prototype.',
+      ],
+    },
+    {
+      id: 'terms',
+      title: 'Terms & Conditions',
+      demoTag: 'Controlled test mode — TEST RFQs only',
+      summary:
+        'TEST RFQs only, no commercial order, no payment, no fulfilment. Sample CAD tiers approved for prototype testing only; not a binding quote.',
+      fullText: [
+        'Controlled test policy for Astrateq Test Supplier (prototype only): TEST RFQs only, no commercial order, no payment, no fulfilment.',
+        'All pricing uses sample CAD tiers approved for prototype testing only. Sample vehicle fitment compatibility is designated by Dwayne prototype owner for sample fitment matrix only.',
+        'This mode does not claim supplier pilot readiness, real supplier approval, live inventory, certifications, testimonials, or customer endorsements.',
+      ],
+    },
+  ];
+}
+
+export function createAstrateqControlledTestSupplierConfig(
+  serverPublicSupportPhone?: string | null
+): SupplierConfiguration {
+  const safePhone = sanitizePublicSupportPhone(serverPublicSupportPhone);
+  return {
+    storefrontId: 'astrateq',
+    storefrontCode: 'AST',
+    supplierLegalName: 'Astrateq Test Supplier (prototype only)',
+    supplierDisplayName: 'Astrateq Test Supplier (prototype only)',
+    supplierContactEmail:
+      'Prototype RFQ intake contact (label only — recipient address stays off public UI)',
+    supplierPhone: safePhone ?? DEFAULT_CONTROLLED_TEST_PHONE_LABEL,
+    supplierAddressOrHub: 'Toronto/GTA test region, no public street address',
+    rfqRecipientRoutingStatus: 'configured',
+    rfqRecipientRoutingConfigured: true,
+    rfqRecipientRoutingLabel: 'Prototype test RFQ intake routing',
+    policyConfigurationStatus: 'prototype-test',
+    policies: buildControlledTestPolicies(),
+    supportEscalationText: 'Dwayne prototype owner',
+    pricingPostureStatus: 'prototype-test',
+    pricingPostureNote: 'Sample CAD tiers approved for prototype testing only',
+    compatibilityDataStatus: 'prototype-test',
+    compatibilityApproverName: 'Dwayne prototype owner for sample fitment matrix only',
+    configurationStatus: 'controlled-test',
+  };
 }
 
 function buildDemoStorefrontPolicies(brandName: string, scopeSummary: string): PolicyItem[] {

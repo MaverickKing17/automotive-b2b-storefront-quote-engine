@@ -11,6 +11,7 @@ import {
   type StorefrontId,
   type StorefrontTheme,
 } from '../data/storefronts';
+import { type SupplierConfiguration } from '../data/supplierConfig';
 import { useDialogAccessibility } from '../utils/useDialogAccessibility';
 import type { CheckedVehicleSelection, VehicleGroup } from '../types/quote';
 
@@ -19,6 +20,7 @@ interface ProductSpecsModalProps {
   currency?: string;
   theme: StorefrontTheme;
   product: CatalogProduct | null;
+  supplierConfig?: SupplierConfiguration;
   vehicleGroups?: VehicleGroup[];
   checkedVehicle?: CheckedVehicleSelection | null;
   onClose: () => void;
@@ -30,6 +32,7 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
   currency,
   theme,
   product,
+  supplierConfig,
   vehicleGroups = [],
   checkedVehicle = null,
   onClose,
@@ -49,6 +52,8 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
 
   const activeStorefront = STOREFRONTS[storefrontId] ?? STOREFRONTS.astrateq;
   const activeCurrency = currency ?? activeStorefront.currency;
+  const isControlledTest =
+    storefrontId === 'astrateq' && supplierConfig?.configurationStatus === 'controlled-test';
   const infoColor = theme.isLight ? theme.accentPrimary : theme.accentInfo;
   const meta = getNormalizedProductMetadata(product);
 
@@ -157,7 +162,9 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
                   <span style={{ color: theme.textMuted }} className="font-mono-tech uppercase">
                     Manufacturer / Supplier:{' '}
                   </span>
-                  <span style={{ color: theme.textPrimary }}>{meta.manufacturer}</span>
+                  <span style={{ color: theme.textPrimary }}>
+                    {isControlledTest ? 'Astrateq Test Supplier (prototype only)' : meta.manufacturer}
+                  </span>
                 </div>
                 <div>
                   <span style={{ color: theme.textMuted }} className="font-mono-tech uppercase">
@@ -176,7 +183,9 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
                     Approval Status:{' '}
                   </span>
                   <span style={{ color: theme.badgeWarnText }}>
-                    Demonstration sample data only — no supplier-approved certifications or binding OEM fitment attached.
+                    {isControlledTest
+                      ? 'Prototype test sample data only — compatibility designated by Dwayne prototype owner for sample fitment matrix only (no certifications, live inventory, or commercial order claims).'
+                      : 'Demonstration sample data only — no supplier-approved certifications or binding OEM fitment attached.'}
                   </span>
                 </div>
               </div>
@@ -286,7 +295,9 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
               style={{ color: infoColor }}
               className="text-xs font-mono-tech uppercase tracking-wider mb-3"
             >
-              Published Technical Specifications (Sample Demo Data)
+              {isControlledTest
+                ? 'Published Technical Specifications (Sample Prototype Test Data)'
+                : 'Published Technical Specifications (Sample Demo Data)'}
             </h4>
             <div style={{ borderColor: theme.border }} className="border divide-y">
               {product.fullSpecs.map((spec) => (
@@ -312,7 +323,9 @@ export const ProductSpecsModal: React.FC<ProductSpecsModalProps> = ({
               style={{ color: infoColor }}
               className="text-xs font-mono-tech uppercase tracking-wider mb-3"
             >
-              Volume Pricing Tiers (Sample {activeCurrency} · Per {product.unitLabel})
+              {isControlledTest
+                ? `Volume Pricing Tiers (Sample Prototype Test ${activeCurrency} · Per ${product.unitLabel})`
+                : `Volume Pricing Tiers (Sample ${activeCurrency} · Per ${product.unitLabel})`}
             </h4>
             <div style={{ borderColor: theme.border }} className="border overflow-x-auto">
               <table className="w-full text-left text-sm">

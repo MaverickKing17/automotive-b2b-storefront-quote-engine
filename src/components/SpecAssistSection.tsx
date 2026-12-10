@@ -82,9 +82,9 @@ export const SpecAssistSection: React.FC<{ storefront: StorefrontConfig }> = ({ 
               style={{ color: theme.textSecondary }}
               className="mt-3 text-sm leading-relaxed"
             >
-              Helps you review available {storefront.brandName} product specifications, CAD tier
-              tables, and sample deployment details. Responses are grounded strictly in published
-              demonstration catalogue records and route unverified items for supplier confirmation.
+              {storefront.supplierConfig.configurationStatus === 'controlled-test'
+                ? `Helps you review available ${storefront.brandName} product specifications, sample CAD tier tables, and sample deployment details. Responses are grounded strictly in published catalogue records for prototype testing only; TEST RFQs only (not pilot-ready).`
+                : `Helps you review available ${storefront.brandName} product specifications, CAD tier tables, and sample deployment details. Responses are grounded strictly in published demonstration catalogue records and route unverified items for supplier confirmation.`}
             </p>
 
             <div className="mt-6">

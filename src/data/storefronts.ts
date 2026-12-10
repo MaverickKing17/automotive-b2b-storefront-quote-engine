@@ -8,6 +8,7 @@ import {
 import {
   applySupplierConfigurationIntake,
   checkSupplierConfigurationCompleteness,
+  createAstrateqControlledTestSupplierConfig,
   SUPPLIER_CONFIGS,
   type SupplierConfiguration,
   type SupplierConfigurationIntakeInput,
@@ -1739,5 +1740,42 @@ export function applyStorefrontSupplierConfiguration(
       supplierConfig: config,
     },
     intakeResult,
+  };
+}
+
+export function getStorefrontForMode(
+  storefrontId: StorefrontId,
+  controlledTestMode: boolean,
+  serverPublicSupportPhone?: string | null
+): StorefrontConfig {
+  const base = STOREFRONTS[storefrontId] ?? STOREFRONTS.astrateq;
+  if (!controlledTestMode || storefrontId !== 'astrateq') {
+    return base;
+  }
+
+  const testSupplierConfig = createAstrateqControlledTestSupplierConfig(serverPublicSupportPhone);
+  const testReadiness = checkSupplierConfigurationCompleteness(testSupplierConfig);
+  return {
+    ...base,
+    shortLabel: 'Astrateq Test Supplier (prototype only)',
+    roleTitle: 'B2B Fleet Quote Portal (Controlled Test Mode)',
+    brandName: 'Astrateq Test Supplier (prototype only)',
+    brandTitleMain: 'ASTRATEQ',
+    brandTitleSub: 'TEST SUPPLIER',
+    tagline: 'Controlled Test Mode · Astrateq Test Supplier (prototype only)',
+    catalogSubtitle:
+      'Sample CAD tiers approved for prototype testing only. TEST RFQs only — no commercial order, no payment, no fulfilment.',
+    demoNote: 'Controlled test mode — prototype testing only (not pilot-ready)',
+    fitmentDisclaimer:
+      'Sample fitment matrix designated by Dwayne prototype owner for sample fitment matrix only — TEST RFQs only, no live inventory, certifications, or commercial orders.',
+    specAssistEscalationText:
+      'Escalate prototype test questions to Dwayne prototype owner (TEST RFQs only, no commercial order, no payment, no fulfilment).',
+    policies: testSupplierConfig.policies,
+    contactInfo: {
+      email: testReadiness.resolvedDisplay.contactEmailDisplay,
+      phone: testReadiness.resolvedDisplay.phoneDisplay,
+      regionLabel: testReadiness.resolvedDisplay.addressOrHubDisplay,
+    },
+    supplierConfig: testSupplierConfig,
   };
 }

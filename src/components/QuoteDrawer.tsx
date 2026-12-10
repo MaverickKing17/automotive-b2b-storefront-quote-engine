@@ -676,6 +676,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
     const createdAt = new Date().toISOString();
     const draftIdempotencyKey = quoteState.idempotencyKey;
+    const isControlledTestSubmission = drawerSupplierReadiness.isControlledTest;
     const payload = {
       idempotencyKey: draftIdempotencyKey,
       createdAt,
@@ -683,6 +684,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
       storefrontId: storefront.id,
       storefrontCode: storefrontCodeMap[storefront.id],
       brand: storefront.brandName,
+      ...(isControlledTestSubmission ? { rfqMode: 'controlled-test' } : {}),
       hardwareLines: computedLines,
       installationCoordinationRequested: installationRequested,
       vehicleGroups: computedGroups,
@@ -784,6 +786,8 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
 
       const supplierReadiness = checkSupplierConfigurationCompleteness(storefront.supplierConfig);
       const isSupplierComplete = supplierReadiness.isPilotReady;
+      const isControlledTest =
+        supplierReadiness.isControlledTest || responseData?.routingMode === 'controlled-test';
       const serverPilotReady =
         typeof responseData?.supplierPilotReady === 'boolean'
           ? responseData.supplierPilotReady
@@ -831,8 +835,12 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         serverPilotReady;
       const isPilotConfirmedWebhook =
         externalConfigured && durableRecorded && isSupplierComplete && serverPilotReady;
-      const routingMode: 'demo' | 'pilot-ready' =
-        isPilotConfirmedEmail || isPilotConfirmedWebhook ? 'pilot-ready' : 'demo';
+      const routingMode: 'demo' | 'controlled-test' | 'pilot-ready' =
+        isPilotConfirmedEmail || isPilotConfirmedWebhook
+          ? 'pilot-ready'
+          : isControlledTest
+            ? 'controlled-test'
+            : 'demo';
 
       const mode: SubmittedRfqRecord['mode'] = isPilotConfirmedWebhook
         ? 'webhook'
@@ -844,7 +852,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         ? 'Submitted and accepted by the configured supplier destination.'
         : isPilotConfirmedEmail
           ? `Your RFQ was recorded and accepted by the mail provider for delivery to the configured ${storefront.brandName} supplier recipient (mailbox receipt requires confirmation in the recipient mail system).`
-          : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
+          : isControlledTest
+            ? 'Submitted in controlled test mode for Astrateq Test Supplier (prototype only). Recorded and accepted by the mail provider for dispatch to the controlled test inbox; test inbox receipt is pending screenshot verification, and no supplier mailbox receipt or commercial order processing is claimed.'
+            : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
 
       onSetSubmittedRecord({
         quoteId: returnedQuoteId,
@@ -852,6 +862,7 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
         submittedAt: persistedAt,
         mode,
         routingMode,
+        rfqMode: isControlledTest ? 'controlled-test' : 'demo',
         deliveryStatus,
         externalDeliveryConfigured: isPilotConfirmedEmail || isPilotConfirmedWebhook,
         emailDelivered,
@@ -1062,18 +1073,28 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                 isSupplierPilotReady &&
                 durableRecorded &&
                 submittedRecord.mode === 'webhook' &&
-                submittedRecord.routingMode !== 'demo';
+                submittedRecord.routingMode === 'pilot-ready';
               const isPilotEmailRouted =
                 isSupplierPilotReady &&
                 durableRecorded &&
                 providerAccepted &&
-                submittedRecord.routingMode !== 'demo' &&
+                submittedRecord.routingMode === 'pilot-ready' &&
                 (submittedRecord.mode === 'email-routed' ||
                   submittedRecord.emailDelivered === true);
               const isPilotConfirmed = isPilotWebhook || isPilotEmailRouted;
+              const isControlledTestConfirm =
+                !isPilotConfirmed &&
+                (drawerSupplierReadiness.isControlledTest ||
+                  submittedRecord.routingMode === 'controlled-test' ||
+                  submittedRecord.rfqMode === 'controlled-test');
+              const isTestInboxPendingScreenshot =
+                isControlledTestConfirm ||
+                proof?.mailboxReceipt?.status === 'pending-screenshot-verification';
               const displayedStatusCopy = isPilotConfirmed
                 ? submittedRecord.deliveryStatus
-                : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
+                : isControlledTestConfirm
+                  ? 'Submitted in controlled test mode for Astrateq Test Supplier (prototype only). Recorded and accepted by the mail provider for dispatch to the controlled test inbox; test inbox receipt is pending screenshot verification, and no supplier mailbox receipt or commercial order processing is claimed.'
+                  : 'Submitted to the demonstration intake route. Supplier configuration is currently in demo mode (not pilot-ready), so live supplier delivery and commercial order processing are inactive.';
 
               const evidenceRows = [
                 {
@@ -1090,7 +1111,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   status: durableRecorded ? 'Recorded' : 'Not recorded',
                   ok: durableRecorded,
                   detail: durableRecorded
-                    ? 'Quote reference and request details persisted to durable intake records.'
+                    ? isControlledTestConfirm
+                      ? 'Quote reference and TEST RFQ details persisted to durable intake records.'
+                      : 'Quote reference and request details persisted to durable intake records.'
                     : 'Durable intake recording could not be confirmed.',
                 },
                 {
@@ -1099,22 +1122,29 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                   status: providerAccepted
                     ? isPilotConfirmed
                       ? 'Accepted for supplier dispatch'
-                      : 'Accepted (demo route only)'
+                      : isControlledTestConfirm
+                        ? 'Mail provider accepted'
+                        : 'Accepted (demo route only)'
                     : 'Not accepted',
-                  ok: providerAccepted && isPilotConfirmed,
+                  ok: providerAccepted && (isPilotConfirmed || isControlledTestConfirm),
                   detail: providerAccepted
                     ? isPilotConfirmed
                       ? 'Outbound mail transport accepted the RFQ for dispatch to the configured supplier destination.'
-                      : 'Outbound mail transport accepted the demonstration intake request; supplier configuration is incomplete, so live supplier delivery is not claimed.'
+                      : isControlledTestConfirm
+                        ? 'Outbound mail transport accepted this TEST RFQ for dispatch to the controlled test inbox. Supplier mailbox receipt and pilot readiness are not claimed.'
+                        : 'Outbound mail transport accepted the demonstration intake request; supplier configuration is incomplete, so live supplier delivery is not claimed.'
                     : 'Outbound mail transport acceptance was not confirmed.',
                 },
                 {
                   testId: 'proof-level-mailbox',
-                  label: 'Mailbox receipt',
-                  status: 'Not verified',
+                  label: isTestInboxPendingScreenshot ? 'Test inbox receipt' : 'Mailbox receipt',
+                  status: isTestInboxPendingScreenshot
+                    ? 'Pending screenshot verification'
+                    : 'Not verified',
                   ok: false,
-                  detail:
-                    'Recipient inbox arrival is not verified automatically and requires a manual mailbox check.',
+                  detail: isTestInboxPendingScreenshot
+                    ? 'Test inbox receipt is pending screenshot verification from Dwayne. No supplier mailbox receipt, live supplier delivery, or commercial order processing is claimed.'
+                    : 'Recipient inbox arrival is not verified automatically and requires a manual mailbox check.',
                 },
               ];
 
@@ -1141,14 +1171,18 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                           ? 'Supplier Destination Accepted'
                           : isPilotEmailRouted
                             ? 'Supplier Email Accepted'
-                            : 'Demonstration Intake Route'}
+                            : isControlledTestConfirm
+                              ? 'Controlled Test Mode · TEST RFQ'
+                              : 'Demonstration Intake Route'}
                       </span>
                     </div>
 
                     <h3 className="font-display text-xl font-bold">
                       {isPilotConfirmed
                         ? 'Quotation request emailed to the configured supplier recipient'
-                        : 'Quotation request submitted to the demonstration intake route'}
+                        : isControlledTestConfirm
+                          ? 'Test quotation request submitted (prototype testing only)'
+                          : 'Quotation request submitted to the demonstration intake route'}
                     </h3>
 
                     {submittedRecord.quoteId && (
@@ -1241,7 +1275,9 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                     <p style={{ color: theme.textMuted }} className="text-xs font-mono-tech">
                       {isPilotConfirmed
                         ? 'Configured supplier intake — recorded and accepted for dispatch; mailbox receipt is governed by the recipient mail system, and 50+ unit allocations remain subject to formal supplier quotation.'
-                        : 'Demonstration storefront — no commercial order, checkout payment, or live supplier dispatch has been processed.'}
+                        : isControlledTestConfirm
+                          ? 'Controlled test mode — TEST RFQs only, no commercial order, no payment, no fulfilment, no supplier mailbox receipt or pilot-ready claim.'
+                          : 'Demonstration storefront — no commercial order, checkout payment, or live supplier dispatch has been processed.'}
                     </p>
                   </div>
 
@@ -1414,9 +1450,11 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                         aria-hidden="true"
                       />
                       <span>
-                        {checkSupplierConfigurationCompleteness(storefront.supplierConfig).isPilotReady
+                        {drawerSupplierReadiness.isPilotReady
                           ? 'Buyer Policies'
-                          : 'Buyer Policies (Demo Placeholders)'}
+                          : drawerSupplierReadiness.isControlledTest
+                            ? 'Buyer Policies (TEST RFQs Only — Prototype)'
+                            : 'Buyer Policies (Demo Placeholders)'}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -3605,9 +3643,11 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                     >
                       <ShieldCheck style={{ color: infoColor }} className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>
-                        {checkSupplierConfigurationCompleteness(storefront.supplierConfig).isPilotReady
+                        {drawerSupplierReadiness.isPilotReady
                           ? 'Buyer Policies'
-                          : 'Buyer Policies (Demo Placeholders)'}
+                          : drawerSupplierReadiness.isControlledTest
+                            ? 'Buyer Policies (TEST RFQs Only — Prototype)'
+                            : 'Buyer Policies (Demo Placeholders)'}
                       </span>
                     </div>
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
@@ -3674,8 +3714,22 @@ export const QuoteDrawer: React.FC<QuoteDrawerProps> = ({
                             </span>
                           </li>
                           <li className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-semibold">Mailbox receipt</span>
-                            <span className="font-mono-tech uppercase">Not verified</span>
+                            <span className="font-semibold">
+                              {drawerSupplierReadiness.isControlledTest ||
+                              submitErrorProof.mailboxReceipt?.status ===
+                                'pending-screenshot-verification'
+                                ? 'Test inbox receipt'
+                                : 'Mailbox receipt'}
+                            </span>
+                            <span className="font-mono-tech uppercase">
+                              {drawerSupplierReadiness.isControlledTest ||
+                              submitErrorProof.mailboxReceipt?.status ===
+                                'pending-screenshot-verification'
+                                ? submitErrorProof.providerAcceptance?.confirmed
+                                  ? 'Pending screenshot verification'
+                                  : 'Not verified'
+                                : 'Not verified'}
+                            </span>
                           </li>
                         </ul>
                       )}

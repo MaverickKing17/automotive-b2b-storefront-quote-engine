@@ -60,7 +60,7 @@ export interface RfqDeliveryProof {
   mailboxReceipt: {
     confirmed: false;
     verifiableByServer: false;
-    status: 'not-verified-by-mail-transport';
+    status: 'not-verified-by-mail-transport' | 'pending-screenshot-verification';
   };
 }
 
@@ -72,7 +72,10 @@ export interface RfqProcessResult {
 export interface RfqSubmissionDeps {
   sendEmail?: (record: RfqEmailRecord, config: EmailRoutingConfig) => Promise<EmailDeliveryResult>;
   isSupplierPilotReady?: (storefrontId: SupplierStorefrontId) => boolean;
-  getEmailConfig?: (storefrontIdOrCode?: string) => EmailRoutingConfig;
+  getEmailConfig?: (
+    storefrontIdOrCode?: string,
+    options?: { rfqMode?: 'demo' | 'controlled-test' }
+  ) => EmailRoutingConfig;
 }
 
 function buildDeliveryProof(params: {
@@ -82,6 +85,7 @@ function buildDeliveryProof(params: {
   providerAccepted: boolean;
   acceptedAt?: string;
   allowFrontendConfirmation: boolean;
+  rfqMode?: 'demo' | 'controlled-test';
 }): RfqDeliveryProof {
   return {
     frontendConfirmation: {
@@ -101,7 +105,10 @@ function buildDeliveryProof(params: {
     mailboxReceipt: {
       confirmed: false,
       verifiableByServer: false,
-      status: 'not-verified-by-mail-transport',
+      status:
+        params.rfqMode === 'controlled-test'
+          ? 'pending-screenshot-verification'
+          : 'not-verified-by-mail-transport',
     },
   };
 }
@@ -121,6 +128,8 @@ function buildPublicEmailDeliveryMeta(meta: {
 }
 
 function toPublicRfqRecord(entry: PersistedRfqEntry) {
+  const entryRfqMode =
+    entry.payload?.rfqMode === 'controlled-test' ? 'controlled-test' : 'demo';
   return {
     quoteId: entry.quoteId,
     idempotencyKey: entry.idempotencyKey,
@@ -146,6 +155,7 @@ function toPublicRfqRecord(entry: PersistedRfqEntry) {
       acceptedAt: entry.emailDelivery?.sentAt,
       allowFrontendConfirmation:
         entry.status === 'delivered' && Boolean(entry.emailDelivery?.delivered),
+      rfqMode: entryRfqMode,
     }),
     payload: entry.payload,
   };
@@ -338,15 +348,41 @@ export async function processRfqSubmission(
 
   const storefrontMeta = resolveStorefrontFromBody(rawBody, fieldErrors);
 
+  let rfqMode: 'demo' | 'controlled-test' = 'demo';
+  if (rawBody.rfqMode !== undefined) {
+    const modeVal = readBoundedString(
+      rawBody.rfqMode,
+      'rfqMode',
+      { required: true, max: 40 },
+      fieldErrors
+    ).toLowerCase();
+    if (modeVal !== 'demo' && modeVal !== 'controlled-test') {
+      fieldErrors.rfqMode = 'rfqMode must be demo or controlled-test.';
+    } else if (
+      modeVal === 'controlled-test' &&
+      storefrontMeta &&
+      storefrontMeta.id !== 'astrateq'
+    ) {
+      fieldErrors.rfqMode = 'Controlled test mode is only supported for storefront astrateq.';
+    } else if (modeVal === 'demo' || modeVal === 'controlled-test') {
+      rfqMode = modeVal;
+    }
+  }
+
   const storefrontCatalogSkus = storefrontMeta
     ? new Set(STOREFRONTS[storefrontMeta.id as StorefrontId].products.map((p) => p.sku))
     : null;
 
   if (rawBody.brand !== undefined) {
     const brandVal = readBoundedString(rawBody.brand, 'brand', { required: true, max: 120 }, fieldErrors);
+    const matchesControlledTestBrand =
+      storefrontMeta?.id === 'astrateq' &&
+      rfqMode === 'controlled-test' &&
+      brandVal.toLowerCase() === 'astrateq test supplier (prototype only)';
     if (
       brandVal &&
       storefrontMeta &&
+      !matchesControlledTestBrand &&
       brandVal.toLowerCase() !== storefrontMeta.brand.toLowerCase()
     ) {
       fieldErrors.brand = `brand does not match storefront ${storefrontMeta.id}.`;
@@ -704,11 +740,16 @@ export async function processRfqSubmission(
 
   // Canonical semantic payload (never includes client-supplied recipient overrides or volatile timestamps)
   const storefrontConfig = STOREFRONTS[storefrontMeta.id as StorefrontId];
+  const effectiveBrand =
+    rfqMode === 'controlled-test' && storefrontMeta.id === 'astrateq'
+      ? 'Astrateq Test Supplier (prototype only)'
+      : storefrontMeta.brand;
   const canonicalPayload: Record<string, unknown> = {
     currency: storefrontConfig.currency,
     storefrontId: storefrontMeta.id,
     storefrontCode: storefrontMeta.code,
-    brand: storefrontMeta.brand,
+    brand: effectiveBrand,
+    ...(rfqMode === 'controlled-test' ? { rfqMode: 'controlled-test' } : {}),
     hardwareLines: sanitizedLines,
     installationCoordinationRequested,
     vehicleGroups: sanitizedGroups,
@@ -720,10 +761,17 @@ export async function processRfqSubmission(
   const storageInfo = getStorageBackendInfo();
   const dispatchEmail = deps.sendEmail ?? sendRfqEmail;
   const storefrontId = storefrontMeta.id as SupplierStorefrontId;
-  const supplierPilotReady = deps.isSupplierPilotReady
-    ? deps.isSupplierPilotReady(storefrontId)
-    : checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS[storefrontId]).isPilotReady;
-  const routingMode = supplierPilotReady ? 'pilot-ready' : 'demo';
+  const supplierPilotReady =
+    rfqMode === 'controlled-test'
+      ? false
+      : deps.isSupplierPilotReady
+        ? deps.isSupplierPilotReady(storefrontId)
+        : checkSupplierConfigurationCompleteness(SUPPLIER_CONFIGS[storefrontId]).isPilotReady;
+  const routingMode = supplierPilotReady
+    ? 'pilot-ready'
+    : rfqMode === 'controlled-test'
+      ? 'controlled-test'
+      : 'demo';
 
   try {
     return await withIdempotencyLock(idempotencyKey, async () => {
@@ -746,6 +794,7 @@ export async function processRfqSubmission(
               providerAttempted: false,
               providerAccepted: false,
               allowFrontendConfirmation: false,
+              rfqMode,
             }),
           },
         };
@@ -765,6 +814,7 @@ export async function processRfqSubmission(
                 providerAttempted: false,
                 providerAccepted: false,
                 allowFrontendConfirmation: false,
+                rfqMode,
               }),
             },
           };
@@ -772,6 +822,8 @@ export async function processRfqSubmission(
 
         if (existing.status === 'delivered' && existing.emailDelivery?.delivered) {
           const createdTimestamp = existing.createdAt || existing.persistedAt;
+          const existingRfqMode =
+            existing.payload?.rfqMode === 'controlled-test' ? 'controlled-test' : 'demo';
           const publicEmailDelivery = buildPublicEmailDeliveryMeta({
             configured: true,
             attempted: true,
@@ -785,6 +837,7 @@ export async function processRfqSubmission(
             providerAccepted: true,
             acceptedAt: existing.emailDelivery.sentAt,
             allowFrontendConfirmation: true,
+            rfqMode: existingRfqMode,
           });
           return {
             httpStatus: 200,
@@ -822,7 +875,7 @@ export async function processRfqSubmission(
       };
 
       const resolveEmailConfig = deps.getEmailConfig ?? getEmailRoutingConfig;
-      const emailConfig = resolveEmailConfig(storefrontMeta.id);
+      const emailConfig = resolveEmailConfig(storefrontMeta.id, { rfqMode });
 
       if (!emailConfig.configured || !storageInfo.durable) {
         const internalReasons: string[] = [];
@@ -834,11 +887,17 @@ export async function processRfqSubmission(
         }
         const internalConfigMessage = `RFQ configuration incomplete. ${internalReasons.join('; ')}.`;
         const publicConfigMessage =
-          !emailConfig.configured && !storageInfo.durable
-            ? 'RFQ submission could not be completed because the RFQ destination is pending supplier confirmation and intake recording is not yet active.'
-            : !emailConfig.configured
-              ? 'RFQ submission could not be completed because the RFQ destination is pending supplier confirmation.'
-              : 'RFQ submission could not be completed because intake recording is not yet active.';
+          rfqMode === 'controlled-test'
+            ? !emailConfig.configured && !storageInfo.durable
+              ? 'Controlled test RFQ submission could not be completed because the test inbox destination or verified sender is not configured and durable intake recording is not active.'
+              : !emailConfig.configured
+                ? 'Controlled test RFQ submission could not be completed because the test inbox destination or verified sender configuration is incomplete.'
+                : 'Controlled test RFQ submission could not be completed because durable intake recording is not yet active.'
+            : !emailConfig.configured && !storageInfo.durable
+              ? 'RFQ submission could not be completed because the RFQ destination is pending supplier confirmation and intake recording is not yet active.'
+              : !emailConfig.configured
+                ? 'RFQ submission could not be completed because the RFQ destination is pending supplier confirmation.'
+                : 'RFQ submission could not be completed because intake recording is not yet active.';
 
         const emailDeliveryMeta: PersistedEmailDeliveryMeta = {
           configured: emailConfig.configured,
@@ -853,7 +912,7 @@ export async function processRfqSubmission(
           payloadHash,
           storefrontId: storefrontMeta.id,
           storefrontCode: storefrontMeta.code,
-          brand: storefrontMeta.brand,
+          brand: effectiveBrand,
           status: 'configuration_error',
           createdAt,
           persistedAt,
@@ -889,6 +948,7 @@ export async function processRfqSubmission(
               providerAttempted: false,
               providerAccepted: false,
               allowFrontendConfirmation: false,
+              rfqMode,
             }),
           },
         };
@@ -901,7 +961,7 @@ export async function processRfqSubmission(
         payloadHash,
         storefrontId: storefrontMeta.id,
         storefrontCode: storefrontMeta.code,
-        brand: storefrontMeta.brand,
+        brand: effectiveBrand,
         status: 'pending_delivery',
         createdAt,
         persistedAt,
@@ -931,6 +991,7 @@ export async function processRfqSubmission(
               providerAttempted: false,
               providerAccepted: false,
               allowFrontendConfirmation: false,
+              rfqMode,
             }),
           },
         };
@@ -941,7 +1002,7 @@ export async function processRfqSubmission(
           {
             quoteId,
             storefrontId: storefrontMeta.id,
-            brand: storefrontMeta.brand,
+            brand: effectiveBrand,
             persistedAt,
             payload: storedPayload,
           },
@@ -968,7 +1029,7 @@ export async function processRfqSubmission(
           payloadHash,
           storefrontId: storefrontMeta.id,
           storefrontCode: storefrontMeta.code,
-          brand: storefrontMeta.brand,
+          brand: effectiveBrand,
           status: 'delivered',
           createdAt,
           persistedAt,
@@ -1003,6 +1064,7 @@ export async function processRfqSubmission(
                 providerAccepted: true,
                 acceptedAt: delivery.sentAt,
                 allowFrontendConfirmation: false,
+                rfqMode,
               }),
             },
           };
@@ -1021,6 +1083,7 @@ export async function processRfqSubmission(
           providerAccepted: true,
           acceptedAt: delivery.sentAt,
           allowFrontendConfirmation: true,
+          rfqMode,
         });
 
         return {
@@ -1059,7 +1122,7 @@ export async function processRfqSubmission(
           payloadHash,
           storefrontId: storefrontMeta.id,
           storefrontCode: storefrontMeta.code,
-          brand: storefrontMeta.brand,
+          brand: effectiveBrand,
           status: 'delivery_failed',
           createdAt,
           persistedAt,
@@ -1074,9 +1137,14 @@ export async function processRfqSubmission(
           body: {
             ok: false,
             code: (isTimeout ? 'PROVIDER_TIMEOUT' : 'PROVIDER_ERROR') satisfies RfqOutcomeCode,
-            error: isTimeout
-              ? 'RFQ intake delivery timed out before provider acceptance was confirmed.'
-              : 'RFQ intake delivery failed before provider acceptance was confirmed.',
+            error:
+              rfqMode === 'controlled-test'
+                ? isTimeout
+                  ? 'Controlled test RFQ delivery timed out before mail provider acceptance was confirmed.'
+                  : 'Controlled test RFQ delivery failed before mail provider acceptance was confirmed.'
+                : isTimeout
+                  ? 'RFQ intake delivery timed out before provider acceptance was confirmed.'
+                  : 'RFQ intake delivery failed before provider acceptance was confirmed.',
             quoteId: recordPreserved ? quoteId : undefined,
             recordPreserved,
             routingMode,
@@ -1093,6 +1161,7 @@ export async function processRfqSubmission(
               providerAttempted: true,
               providerAccepted: false,
               allowFrontendConfirmation: false,
+              rfqMode,
             }),
           },
         };
@@ -1127,6 +1196,7 @@ export async function processRfqSubmission(
             providerAttempted: false,
             providerAccepted: false,
             allowFrontendConfirmation: false,
+            rfqMode,
           }),
         },
       };

@@ -3,11 +3,13 @@ import { STOREFRONTS, STOREFRONT_ORDER, type StorefrontId } from '../data/storef
 
 interface StorefrontSwitcherProps {
   activeId: StorefrontId;
+  controlledTestMode?: boolean;
   onSelect: (id: StorefrontId) => void;
 }
 
 export const StorefrontSwitcher: React.FC<StorefrontSwitcherProps> = ({
   activeId,
+  controlledTestMode = false,
   onSelect,
 }) => {
   const activeStore = STOREFRONTS[activeId];
@@ -24,12 +26,16 @@ export const StorefrontSwitcher: React.FC<StorefrontSwitcherProps> = ({
     >
       <div className="mx-auto max-w-[1360px] px-3 sm:px-6 py-1.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2">
         <span className="uppercase tracking-wider opacity-85 whitespace-nowrap">
-          Storefront Demos:
+          {controlledTestMode && activeId === 'astrateq' ? 'Storefronts · Controlled Test:' : 'Storefront Demos:'}
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           {STOREFRONT_ORDER.map((id) => {
             const cfg = STOREFRONTS[id];
             const isSelected = id === activeId;
+            const displayLabel =
+              id === 'astrateq' && controlledTestMode && activeId === 'astrateq'
+                ? 'Astrateq Test Supplier (prototype only)'
+                : cfg.shortLabel;
             return (
               <a
                 key={id}
@@ -57,7 +63,7 @@ export const StorefrontSwitcher: React.FC<StorefrontSwitcherProps> = ({
                 }
                 className="inline-flex items-center px-2.5 py-1.5 min-h-[36px] rounded-full border text-[10.5px] sm:text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap"
               >
-                {cfg.badgeNumber}. {cfg.shortLabel}
+                {cfg.badgeNumber}. {displayLabel}
               </a>
             );
           })}
